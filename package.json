@@ -1,6 +1,6 @@
 {
   "name": "dsh-qianchuan-ian",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "DSH 千川 v2（Windows）：对话式配置引导（qianchuan-ian-setup）+ 两个技能（乘方推商品计划复制 qianchuan-ian-cf / 直播盯盘控量 qianchuan-ian-live）。",
   "license": "MIT",
