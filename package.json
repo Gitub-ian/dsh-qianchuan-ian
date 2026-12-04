@@ -1,0 +1,57 @@
+{
+  "name": "dsh-qianchuan-ian",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "DSH 千川 v2（Windows）：对话式配置引导（qianchuan-ian-setup）+ 两个技能（乘方推商品计划复制 qianchuan-ian-cf / 直播盯盘控量 qianchuan-ian-live）。",
+  "license": "MIT",
+  "author": "Gitub-ian",
+  "engines": {
+    "node": ">=18"
+  },
+  "exports": {
+    ".": "./lib/index.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "lib",
+    "assets",
+    "cordis.patch.yml",
+    "bootstrap.mjs",
+    "config.mjs",
+    "instances.mjs",
+    "lnk.mjs",
+    "guide.mjs",
+    "guide-cli.mjs",
+    "skills.mjs",
+    "tables.mjs",
+    "bridge.mjs",
+    "scripts",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "skill",
+    "qianchuan",
+    "千川",
+    "配置引导",
+    "计划复制",
+    "一键控量"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Gitub-ian/dsh-qianchuan-ian.git"
+  },
+  "homepage": "https://github.com/Gitub-ian/dsh-qianchuan-ian#readme",
+  "bugs": {
+    "url": "https://github.com/Gitub-ian/dsh-qianchuan-ian/issues"
+  },
+  "os": [
+    "win32"
+  ]
+}

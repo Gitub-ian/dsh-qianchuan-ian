@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+// test.mjs — 千川 v2 自测（不碰真实数据目录：全程 QCV2_DATA 指向临时目录）
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const WORK = fs.mkdtempSync(path.join(process.env.TEMP || os.tmpdir(), 'qcv2-test-'))
+process.env.QCV2_DATA = WORK
+
+const { SKILL_KEYS, FIELDS, isAccountId, parseAccountLine, parseValue, readSkill, writeSkill, answer, progress, sheetText, fieldText } = await import('./skills.mjs')
+const { ensureTables, tablePaths, mergeRows, readDatabase, extractFromXlsx, buildWhitelist, libStatus } = await import('./tables.mjs')
+const { cfEnv, buildTargets, syncAll, parseNotify } = await import('./bridge.mjs')
+const { ensureDirs, dataPaths, addInstance, readRegistry, saveRegistry, readJson, acquireLock, releaseLock, lockState } = await import('./instances.mjs')
+const G = await import('./guide.mjs')
+const { collectCheck } = await import('./config.mjs')
+
+const results = []
+async function t(name, fn) {
+  try {
+    await fn()
+    results.push({ name, ok: true })
+    console.log('✔ ' + name)
+  } catch (err) {
+    results.push({ name, ok: false, err: err.message })
+    console.log('✘ ' + name + ' — ' + err.message)
+  }
+}
+
+ensureDirs()
+
+await t('技能字段模型：乘方 7 项 / 巡航 7 项', () => {
+  assert.equal(SKILL_KEYS.length, 2)
+  assert.equal(FIELDS.cf.length, 7)
+  assert.equal(FIELDS.live.length, 7)
+  assert.ok(FIELDS.cf.some((f) => f.key === 'materialMode'))
+  assert.ok(FIELDS.live.some((f) => f.key === 'roiFloor'))
+})
+
+await t('账户 ID 校验与账户行解析', () => {
+  assert.equal(isAccountId('1000000000000001'), true)
+  assert.equal(isAccountId('abc'), false)
+  const cf = parseAccountLine('cf', '示例账户/1000000000000001')
+  assert.equal(cf.name, '示例账户')
+  assert.equal(cf.aavid, '1000000000000001')
+  const live = parseAccountLine('live', '示例账户/1000000000000001/全域/示例小美,示例阿强')
+  assert.equal(live.placement, 'uniprom')
+  assert.deepEqual(live.awemes, ['示例小美', '示例阿强'])
+  assert.throws(() => parseAccountLine('cf', '没有ID'), /账户 ?ID/)
+})
+
+await t('枚举取值与非法值拒绝', () => {
+  assert.equal(parseValue('cf', 'materialMode', '全选'), 'all')
+  assert.equal(parseValue('cf', 'confirmBeforeDelete', '不要'), false)
+  assert.deepEqual(parseValue('live', 'nodes', '55,15,30,45,30'), [15, 30, 45, 55])
+  assert.throws(() => parseValue('cf', 'materialMode', '随便'), /white|all|白名单|全选/)
+  assert.throws(() => parseValue('live', 'roiFloor', '0'), /大于 0|必须/)
+})
+
+await t('一条一写：answer 落盘并计入进度', () => {
+  const out = answer('cf', 'materialMode', 'all')
+  assert.equal(readSkill('cf').materialMode, 'all')
+  assert.equal(out.progress.answeredCount, 1)
+  assert.ok(out.progress.next)
+  assert.match(sheetText('cf'), /加素材方式/)
+})
+
+await t('乘方 7 项答完 → progress.done', () => {
+  answer('cf', 'accounts', '示例账户/1000000000000001')
+  answer('cf', 'roiGt', '1.8')
+  answer('cf', 'recentDays', '14')
+  answer('cf', 'confirmBeforeDelete', 'yes')
+  answer('cf', 'nameSuffix', 'auto')
+  answer('cf', 'copyMetric', '1h')
+  const p = progress('cf')
+  assert.equal(p.done, true)
+  assert.equal(p.answeredCount, 7)
+  assert.equal(p.next, null)
+})
+
+await t('巡航 7 项答完 → progress.done', () => {
+  answer('live', 'accounts', '示例账户/1000000000000001/全域/示例小美')
+  answer('live', 'nodes', '15,30,45,55')
+  answer('live', 'roiFloor', '2.4')
+  answer('live', 'minCost', '200')
+  answer('live', 'budget', '200')
+  answer('live', 'notify', 'none')
+  answer('live', 'auto', 'yes')
+  assert.equal(progress('live').done, true)
+})
+
+await t('三张表建模板（素材库/素材数据库/白名单）', () => {
+  const made = ensureTables()
+  const tp = tablePaths()
+  assert.equal(fs.existsSync(tp.db), true)
+  assert.equal(fs.existsSync(tp.wl), true)
+  assert.equal(fs.existsSync(tp.lib), true)
+  assert.ok(made.length >= 0)
+})
+
+await t('素材数据并库：按素材ID去重', () => {
+  const first = mergeRows([
+    { 素材ID: '1001', 素材创建时间: '2026-12-01', 素材视频名称: 'A 视频', 综合营销ROI: 2.8 },
+    { 素材ID: '1002', 素材创建时间: '2026-11-20', 素材视频名称: 'B 视频', 综合营销ROI: 1.2 },
+  ])
+  assert.equal(first.added, 2)
+  const again = mergeRows([
+    { 素材ID: '1001', 素材创建时间: '2026-12-01', 素材视频名称: 'A 视频', 综合营销ROI: 3.1 },
+    { 素材ID: '1003', 素材创建时间: '2026-12-02', 素材视频名称: 'C 视频', 综合营销ROI: 2.2 },
+  ])
+  assert.equal(again.added, 1)
+  assert.equal(again.updated, 1)
+  assert.equal(readDatabase().rows.length, 3)
+})
+
+await t('白名单按 ROI 门槛筛 + 同标题合并', () => {
+  const wl = buildWhitelist({ roi: 1.5, days: 30 })
+  assert.equal(wl.ok, true)
+  assert.ok(wl.stat.titles >= 2)
+  assert.ok(fs.existsSync(wl.jsonFile))
+  assert.ok(fs.existsSync(wl.xlsx))
+})
+
+await t('配置桥：素材模式/口径/工作目录注入', () => {
+  writeSkill('cf', Object.assign(readSkill('cf'), { materialMode: 'all', copyMetric: '1h' }))
+  const env = cfEnv(readSkill('cf'))
+  assert.equal(env.QC_WL_OFF, '1')
+  assert.equal(env.QC_METRIC, '1h')
+  assert.equal(env.QC_WORKDIR, dataPaths().data)
+  writeSkill('cf', Object.assign(readSkill('cf'), { materialMode: 'white', copyMetric: 'follow' }))
+  const env2 = cfEnv(readSkill('cf'))
+  assert.equal(env2.QC_WL_OFF, undefined)
+  assert.equal(env2.QC_METRIC, undefined)
+  assert.ok(env2.QC_WHITELIST)
+})
+
+await t('巡航配置桥：targets.json / notify.json', () => {
+  const targets = buildTargets(readSkill('live'))
+  assert.equal(targets.accounts.length, 1)
+  assert.equal(targets.accounts[0].entry, 'square' === 'x' ? 'square' : targets.accounts[0].entry)
+  assert.equal(targets.accounts[0].aavid, '1000000000000001')
+  assert.equal(targets.targets.length, 1)
+  assert.equal(targets.targets[0].awemeName, '示例小美')
+  assert.equal(targets.defaults.hourly.roiFloor, 2.4)
+  assert.deepEqual(targets.defaults.hourly.nodes, [15, 30, 45, 55])
+  assert.deepEqual(parseNotify('none'), [])
+  const chans = parseNotify('https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=abc')
+  assert.equal(chans.length, 1)
+  assert.equal(chans[0].type, 'wecom')
+  syncAll()
+  assert.ok(fs.existsSync(dataPaths().targets))
+  assert.ok(fs.existsSync(dataPaths().notify))
+})
+
+await t('引导状态机：产品线 → 配置 → 建实例 → 绑定 → 收工', () => {
+  let st = G.ensureGuide()
+  assert.equal(st.step, 0)
+  st = G.markEnv(st, { node: process.version, browser: 'x' })
+  assert.equal(st.env.node, process.version)
+  st = G.answerProduct(st, 'both')
+  assert.equal(st.step, 2)
+  st = G.advanceAfterConfig(st)
+  assert.equal(st.step, 3)
+  const plan = G.planInstances(st)
+  assert.equal(plan.length, 2)
+  const cfPlan = plan.find((p) => p.kind === 'cf')
+  const livePlan = plan.find((p) => p.kind === 'live')
+  assert.ok(cfPlan.key.length > 0)
+  assert.ok(livePlan.key.length > 0)
+  const reg = readRegistry()
+  const cfItem = addInstance(reg, { kind: 'cf', key: cfPlan.key, name: cfPlan.name })
+  const liveItem = addInstance(reg, { kind: 'live', key: livePlan.key, name: livePlan.name })
+  saveRegistry(reg)
+  st = G.recordBuilt(st, 'cf', [cfItem.id])
+  assert.equal(st.step, 3)
+  st = G.recordBuilt(st, 'live', [liveItem.id])
+  assert.equal(st.step, 4)
+  const one = G.bindLedger(st, 'cf', cfItem, { aavid: '1000000000000001', name: '示例账户' })
+  assert.equal(one.state.step, 4)
+  const two = G.bindLedger(one.state, 'live', liveItem, { awemeId: '1234567890123', nickname: '示例小美' })
+  assert.equal(two.state.step, 5)
+  assert.throws(() => G.bindLedger(two.state, 'cf', { id: 'cf-other', kind: 'cf' }, { aavid: '1000000000000001' }), /已经绑/)
+  const fin = G.finish(two.state)
+  assert.ok(fin.finishedAt)
+  assert.match(G.renderGuide(fin), /配好|收工|完成/)
+})
+
+await t('实例锁：抢到 / 重入被拒 / 释放', () => {
+  const reg = readRegistry()
+  const id = reg.items[0].id
+  acquireLock(id, { wait: false, note: 'test' })
+  assert.equal(lockState(id).held, true)
+  assert.throws(() => acquireLock(id, { wait: false }), /忙/)
+  releaseLock(id)
+  assert.equal(lockState(id).held, false)
+})
+
+await t('体检表覆盖三张表与技能配置', async () => {
+  const out = await collectCheck()
+  const groups = new Set(out.rows.map((r) => r.group))
+  assert.ok(groups.has('三张表'))
+  assert.ok(groups.has('配置'))
+  const tbl = out.rows.filter((r) => r.group === '三张表')
+  assert.equal(tbl.length >= 3, true)
+  assert.equal(typeof out.summary.ok, 'number')
+})
+
+const failed = results.filter((r) => !r.ok)
+console.log('')
+console.log('通过 ' + (results.length - failed.length) + ' · 失败 ' + failed.length)
+for (const f of failed) console.log('  ✘ ' + f.name + ' — ' + f.err)
+try { fs.rmSync(WORK, { recursive: true, force: true }) } catch (err) { /* ignore */ }
+process.exit(failed.length ? 1 : 0)

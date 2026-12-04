@@ -1,0 +1,98 @@
+// bridge.mjs — 千川 v2 · 配置桥：把 skills/*.json 翻译成两个技能认识的东西
+//   乘方(cf)：环境变量 QC_WORKDIR / QC_OUT / QC_NOTIFY / QC_METRIC / QC_WL_OFF / QC_WHITELIST
+//   巡航(live)：QC_HOME 指到数据目录，并生成 targets.json（账户/抖音号/阈值）与 notify.json
+// 技能业务代码一行不改，只在这里喂参数。
+import fs from 'node:fs'
+import path from 'node:path'
+import { dataPaths, ensureDirs, readJson, writeJson } from './instances.mjs'
+import { readSkill, SKILL_TITLE } from './skills.mjs'
+
+export const HOURLY_CONTROL_HOURS = 0.5 // 平台固定：一键控量时长 0.5 小时
+
+export function latestWhitelist(dataDir) {
+  const dir = path.join(dataDir || dataPaths().data, 'align')
+  if (!fs.existsSync(dir)) return null
+  const files = fs.readdirSync(dir).filter((f) => /^whitelist-.*\.json$/.test(f)).sort()
+  if (!files.length) return null
+  return path.join(dir, files[files.length - 1])
+}
+
+// 乘方脚本要的环境变量（复制/补素材前由包装器注入）
+export function cfEnv(skill) {
+  const s = skill || readSkill('cf')
+  const p = dataPaths()
+  const env = {
+    QC_WORKDIR: p.data,
+    QC_OUT: path.join(p.data, 'out'),
+    QC_NOTIFY: path.join(p.data, 'notify.json'),
+  }
+  fs.mkdirSync(env.QC_OUT, { recursive: true })
+  const metric = String(s.copyMetric || 'follow')
+  if (metric === '1h' || metric === '24h') env.QC_METRIC = metric
+  if (String(s.materialMode || 'white') === 'all') env.QC_WL_OFF = '1'
+  const wl = latestWhitelist(p.data)
+  if (wl) env.QC_WHITELIST = wl
+  return env
+}
+
+export function accountKey(aavid) { return 'acc-' + String(aavid).trim() }
+
+// 巡航脚本要的 targets.json
+export function buildTargets(skill) {
+  const s = skill || readSkill('live')
+  const accounts = []
+  const targets = []
+  for (const a of (s.accounts || [])) {
+    const key = accountKey(a.aavid)
+    accounts.push({ key, aavid: String(a.aavid), name: a.name, entry: a.placement === 'square' ? 'square' : 'uniprom' })
+    for (const name of (a.awemes || [])) {
+      targets.push({ id: key + '/' + name, account: key, awemeName: name, awemeUniqueId: null, ads: [], rules: {}, enabled: true })
+    }
+  }
+  const hourly = {
+    nodes: Array.isArray(s.nodes) && s.nodes.length ? s.nodes.map(Number) : [15, 30, 45, 55],
+    roiFloor: Number(s.roiFloor || 2.4),
+    minCost: Number(s.minCost || 200),
+    budget: Number(s.budget || 200),
+    controlHours: HOURLY_CONTROL_HOURS,
+    extraRoundAfterEndMinutes: 1,
+  }
+  return { version: 1, defaults: { hourly }, accounts, targets }
+}
+
+export function parseNotify(text) {
+  const t = String(text == null ? '' : text).trim()
+  if (!t || t.toLowerCase() === 'none') return []
+  if (t.indexOf('qyapi.weixin.qq.com') >= 0) return [{ type: 'wecom', enabled: true, url: t }]
+  if (t.indexOf('feishu') >= 0 || t.indexOf('larksuite') >= 0) return [{ type: 'feishu', enabled: true, url: t }]
+  if (t.indexOf('dingtalk') >= 0) return [{ type: 'dingtalk', enabled: true, url: t }]
+  if (t.indexOf('sctapi') >= 0 || t.indexOf('serverchan') >= 0) return [{ type: 'serverchan', enabled: true, url: t }]
+  return [{ type: 'wecom', enabled: true, url: t }]
+}
+
+// 写 targets.json / notify.json（技能启动时即认这些文件）
+export function syncLiveConfig(skill) {
+  ensureDirs()
+  const p = dataPaths()
+  const s = skill || readSkill('live')
+  const targets = buildTargets(s)
+  writeJson(path.join(p.data, 'targets.json'), targets)
+  const channels = parseNotify(s.notify)
+  writeJson(path.join(p.data, 'notify.json'), { channels })
+  return { targetsFile: path.join(p.data, 'targets.json'), notifyFile: path.join(p.data, 'notify.json'), accounts: targets.accounts.length, targets: targets.targets.length, channels: channels.length }
+}
+
+export function syncAll() {
+  const cf = readSkill('cf')
+  const live = readSkill('live')
+  const out = { cf: null, live: null }
+  if (cf.enabled || (cf.accounts || []).length) out.cf = cfEnv(cf)
+  if (live.enabled || (live.accounts || []).length) out.live = syncLiveConfig(live)
+  return out
+}
+
+export function skillSummaryText(kind) {
+  const s = readSkill(kind)
+  if (!s.enabled) return '「' + SKILL_TITLE[kind] + '」未启用'
+  return '「' + SKILL_TITLE[kind] + '」已配置'
+}

@@ -1,0 +1,9 @@
+node_modules/
+.npmrc
+*.log
+_pub/
+data/
+profiles/
+locks/
+out/
+.DS_Store

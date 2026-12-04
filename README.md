@@ -1,0 +1,66 @@
+# dsh-qianchuan-ian（千川 v2）
+
+巨量千川两个日常技能（**乘方·推商品计划复制** / **直播巡航盯盘控量**）的 DSH 插件。
+v2 的重心是**配置**：新用户不用记路径、不用改脚本，跟着对话把参数答一遍，插件自己把三张表、配置文件、浏览器实例、快捷方式全部建好。
+
+## 装好之后有什么
+
+| 技能 | 什么时候用 | 入口 |
+| --- | --- | --- |
+| `qianchuan-ian-setup` | 第一次用、要改配置 | 对话：「开始配置」「改乘方 ROI 门槛」 |
+| `qianchuan-ian-cf` | 复制一条乘方计划 | 对话：「复制这条计划 <计划ID>」 |
+| `qianchuan-ian-live` | 盯盘、掉 ROI 自动控预算 | 对话：「开始巡航」 |
+
+## 首次配置（6 步，全程对话）
+
+1. **环境自检**：`node bootstrap.mjs guide`
+   查 Node、找 Chrome、建数据目录、生成三张表的空模板。
+2. **选产品线**：`node bootstrap.mjs guide answer product cf|live|both`
+3. **一张表答完**：`node bootstrap.mjs guide sheet` 看全部问题，`guide set <cf|live>.<项> <值>` 一条一写。
+   - 乘方：账户（名称/ID）、素材模式（白名单/全选）、白名单 ROI 门槛、回看天数、删前是否确认、计划名后缀、数据口径
+   - 巡航：账户（名称/ID/乘方|全域/抖音号列表）、盯盘节点、ROI 底线、最低消耗、控量预算、通知、自动开关
+4. **建实例**：`node bootstrap.mjs guide build`（一账户一实例 / 一个抖音号一个巡航实例，含浏览器快捷方式）
+5. **扫码绑定**：`node bootstrap.mjs launch <实例id>` → 扫码 → `node bootstrap.mjs guide bind <实例id> --aavid <账户ID> --name <账户名>`
+6. **体检收工**：`node bootstrap.mjs guide check` → `node bootstrap.mjs guide finish`
+
+> 配置没答完、实例没绑定，`bootstrap.mjs run` 会直接拒绝——避免拿真实账户试错。
+
+## 三张表（乘方）
+
+都在 `<数据目录>/templates/`，插件自己建、自己维护，**不用问路径**：
+
+- `素材数据库.xlsx`：平台导出的素材表现（素材ID / 创建时间 / 视频名称 / 综合营销ROI）。用户把数据发给 agent，`node bootstrap.mjs guide data <文件>` 按素材ID去重并进去。
+- `白名单.xlsx`：由素材数据库按「ROI > 门槛、近 N 天」自动生成；同名的 JSON 给脚本吃，xlsx 给人看。
+- `素材库.xlsx`：在投计划当前挂着哪些素材的快照（脚本跑复制时自动更新）。
+
+## 配置怎么被技能读到
+
+- 乘方：`scripts/copy.mjs <实例id> <cmd>` 先把 `skills/cf.json` 翻译成 `QC_*` 环境变量（`QC_WORKDIR`、`QC_OUT`、`QC_METRIC`、`QC_WL_OFF`、`QC_WHITELIST`、`QC_NOTIFY`），再调用原技能脚本——技能业务代码一行没改。
+- 巡航：`scripts/live.mjs <实例id> <cmd>` 先把 `skills/live.json` 写成 `targets.json` + `notify.json`，并把 `QC_HOME` 指到数据目录，再调用原技能脚本。
+- 改了配置：下一次调用自动生效，不用重启。
+
+## 命令速查
+
+```
+node bootstrap.mjs guide                     # 首次引导（从这里开始）
+node bootstrap.mjs guide set cf.roiGt 1.8    # 改一项
+node bootstrap.mjs guide build               # 按清单建实例
+node bootstrap.mjs guide bind <id> --aavid … # 绑定账户
+node bootstrap.mjs guide check / finish      # 体检 / 收工
+node bootstrap.mjs tables [status|init|wl|data <xlsx>]
+node bootstrap.mjs launch <id> | daemon [start|stop|status|install] | list
+node scripts/copy.mjs <id> search <计划ID> --aavid <账户ID>
+node scripts/live.mjs <id> hourly
+```
+
+## 数据目录
+
+默认 `~/.qianchuan-cruise-v2`（可用 `QCV2_DATA` 覆盖）：
+`settings.json`、`skills/cf.json`、`skills/live.json`、`accounts.json`、`awemes.json`、`instances.json`、`targets.json`、`notify.json`、`templates/`、`profiles/<instances>/`、`locks/`、`logs/`、`align/`。
+
+## 铁律
+
+- 一个千川账户只建一个乘方实例；一个抖音号同一时间只投一条线（乘方或全域）。
+- 复制计划：先搜索、只留 1 条、截图给用户确认，用户回「确认删除」才删；某抖音号没素材就上报，不硬加。
+- 巡航：只在配置的时间点、ROI 低于底线且已有消耗时控量，异常才通知。
+- 不问用户路径、不猜 aavid、不拿真实账户做测试（测试用 `QCV2_DATA` 指到临时目录）。
