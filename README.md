@@ -3,6 +3,28 @@
 巨量千川两个日常技能（**乘方·推商品计划复制** / **直播巡航盯盘控量**）的 DSH 插件。
 v2 的重心是**配置**：新用户不用记路径、不用改脚本，跟着对话把参数答一遍，插件自己把三张表、配置文件、浏览器实例、快捷方式全部建好。
 
+## 安装
+
+**从 npm（推荐）**
+
+```bash
+# 在 DSH profile 目录里装（Windows）
+cd C:/Users/admin/.dsh/profiles/desktop
+pnpm add dsh-qianchuan-ian
+# 然后在该 profile 的 package.json 里把这个包名加进 dsh.profile.bundles，重启 DSH
+```
+
+**从本地目录**
+
+```json
+{
+  "dependencies": { "dsh-qianchuan-ian": "file:C:/path/to/dsh-qianchuan-ian" },
+  "dsh": { "profile": { "bundles": ["dsh-qianchuan-ian"] } }
+}
+```
+
+与旧版 `dsh-qianchuan-toolkit` 可以并存：包名、cordis id、技能名、数据目录（`~/.qianchuan-cruise-v2`）、端口（9401+/9501+）都不冲突；两者同时启用时技能功能重叠，建议只保留一套。
+
 ## 装好之后有什么
 
 | 技能 | 什么时候用 | 入口 |
