@@ -6,7 +6,7 @@
 // 例：  node scripts/copy.mjs cf-A search 1880000000000002
 //       node scripts/copy.mjs cf-A all 1000000000000002 params.json
 import fs from 'node:fs'
-import { applyInstanceEnv, COPY_CMDS, isAavid, resolveInstance } from './instance-env.mjs'
+import { applyInstanceEnv, COPY_CMDS, guideGate, isAavid, resolveInstance } from './instance-env.mjs'
 import { readSkill } from '../skills.mjs'
 import { cfEnv } from '../bridge.mjs'
 import { acquireLock, dataPaths, readJson, releaseLock } from '../instances.mjs'
@@ -18,11 +18,14 @@ function die(msg, code) {
 }
 
 const argv = process.argv.slice(2)
+const force = argv.indexOf('--force') >= 0
+if (force) argv.splice(argv.indexOf('--force'), 1)
 const id = argv[0]
 if (!id) die('用法：node scripts/copy.mjs <实例id> <' + COPY_CMDS.join('|') + '> [参数...]', 2)
 let item
 try { item = resolveInstance(id) } catch (err) { die(err.message, 2) }
 if (item.kind !== 'cf') die('实例 ' + id + ' 是巡航实例，乘方复制请用乘方实例（' + item.kind + '）', 2)
+try { guideGate(force) } catch (err) { die(err.message, 7) }
 
 // 拆参数：<cmd> [--aavid ID] [--no-launch] [其余...]
 const cmd = argv[1]

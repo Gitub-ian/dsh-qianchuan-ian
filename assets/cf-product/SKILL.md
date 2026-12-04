@@ -1,5 +1,6 @@
 # 千川乘方「推商品」技能包（计划复制 / 补素材 / 素材核对）
 
+> **动手前先自检**：`node bootstrap.mjs guide next --json`；`action` 不为 `null` 就先按 `qianchuan-ian-setup` 技能走配置引导，别直接开始。
 > **v2 插件托管（dsh-qianchuan-ian）**：配置从插件 `skills/cf.json` 读（账户 aavid、素材模式、白名单 ROI 门槛与回看天数、删前是否确认、退款优化周期口径）。
 > 执行入口统一走 `node <插件根>/scripts/copy.mjs <实例id> <子命令> [参数...]`（它会注入 QC_* 并把 aavid 补齐），不要自己拼环境变量，也不要改 `~/.qianchuan-cruise`。
 > 首次配置见 `qianchuan-ian-setup` 技能；三张表（素材库/素材数据库/白名单）由插件在数据目录 `templates/` 下自建。

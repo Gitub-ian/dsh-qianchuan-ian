@@ -33,19 +33,22 @@ pnpm add dsh-qianchuan-ian
 | `qianchuan-ian-cf` | 复制一条乘方计划 | 对话：「复制这条计划 <计划ID>」 |
 | `qianchuan-ian-live` | 盯盘、掉 ROI 自动控预算 | 对话：「开始巡航」 |
 
-## 首次配置（6 步，全程对话）
+## 首次配置（6 步，全程弹窗对话）
+
+agent 每次先跑 `node bootstrap.mjs guide next --json`，按返回的 `action` 走；`action` 不是 `null` 就先用弹窗问、再执行 `command`。
 
 1. **环境自检**：`node bootstrap.mjs guide`
    查 Node、找 Chrome、建数据目录、生成三张表的空模板。
-2. **选产品线**：`node bootstrap.mjs guide answer product cf|live|both`
-3. **一张表答完**：`node bootstrap.mjs guide sheet` 看全部问题，`guide set <cf|live>.<项> <值>` 一条一写。
+2. **选产品线**：`node bootstrap.mjs guide answer product cf|live|both`（弹窗三选一）
+3. **一次问完、一次写入**：`guide next --json` 的 `questions` 是全部剩余项；agent 用**一次**弹窗（界面显示 1/7…7/7）问完，把答案写成 `answers.json`，跑一次 `guide apply --file <answers.json>` 统一校验并落盘。
    - 乘方：账户（名称/ID）、素材模式（白名单/全选）、白名单 ROI 门槛、回看天数、删前是否确认、计划名后缀、数据口径
    - 巡航：账户（名称/ID/乘方|全域/抖音号列表）、盯盘节点、ROI 底线、最低消耗、控量预算、通知、自动开关
+   - **素材数据库**：`action: "data"` 时弹窗让用户发平台导出的素材 xlsx → `guide data <文件>`（按素材ID去重并入并重建白名单）；也可以 `guide skip data` 先跳过。
 4. **建实例**：`node bootstrap.mjs guide build`（一账户一实例 / 一个抖音号一个巡航实例，含浏览器快捷方式）
 5. **扫码绑定**：`node bootstrap.mjs launch <实例id>` → 扫码 → `node bootstrap.mjs guide bind <实例id> --aavid <账户ID> --name <账户名>`
 6. **体检收工**：`node bootstrap.mjs guide check` → `node bootstrap.mjs guide finish`
 
-> 配置没答完、实例没绑定，`bootstrap.mjs run` 会直接拒绝——避免拿真实账户试错。
+> 配置引导没走完（`guide.state.json` 缺失或 step < 5）时，`scripts/copy.mjs` / `scripts/live.mjs` 会直接拒绝并提示 `guide next --json`（调试可加 `--force`）——避免拿真实账户试错。
 
 ## 三张表（乘方）
 
@@ -65,6 +68,10 @@ pnpm add dsh-qianchuan-ian
 
 ```
 node bootstrap.mjs guide                     # 首次引导（从这里开始）
+node bootstrap.mjs guide next --json         # 下一步该问什么（机器可读）
+node bootstrap.mjs guide overview --json     # 全部配置项与当前值
+node bootstrap.mjs guide apply --file a.json # 一次写入多项
+node bootstrap.mjs guide skip data           # 先跳过素材数据库
 node bootstrap.mjs guide set cf.roiGt 1.8    # 改一项
 node bootstrap.mjs guide build               # 按清单建实例
 node bootstrap.mjs guide bind <id> --aavid … # 绑定账户

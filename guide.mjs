@@ -22,6 +22,7 @@ export function newGuideState() {
     env: {},
     product: null,
     enabled: { cf: false, live: false },
+    flags: { dataSkipped: false },
     lines: {
       cf: { built: [], bound: [], builtDone: false, done: false },
       live: { built: [], bound: [], builtDone: false, done: false },
@@ -37,6 +38,7 @@ export function readGuide() {
   const base = newGuideState()
   const out = Object.assign(base, raw)
   out.enabled = Object.assign({ cf: false, live: false }, raw.enabled || {})
+  out.flags = Object.assign({ dataSkipped: false }, raw.flags || {})
   out.lines = { cf: Object.assign({ built: [], bound: [], builtDone: false, done: false }, (raw.lines || {}).cf || {}), live: Object.assign({ built: [], bound: [], builtDone: false, done: false }, (raw.lines || {}).live || {}) }
   return out
 }

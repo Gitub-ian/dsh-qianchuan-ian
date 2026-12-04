@@ -3,6 +3,7 @@
 // 旧脚本只认环境变量与 argv 位置（QC_CDP_PORT / QC_WORKDIR / argv[2]、argv[3]），业务代码零改动。
 import path from 'node:path'
 import { dataPaths, readJson, readRegistry } from '../instances.mjs'
+import { readGuide } from '../guide.mjs'
 
 export const COPY_CMDS = ['all', 'confirm', 'search', 'delete', 'create', 'materials', 'publish', 'verify']
 
@@ -27,6 +28,14 @@ export function applyInstanceEnv(id) {
   process.env.QC_WORKDIR = p.data
   if (!process.env.QC_OUT) process.env.QC_OUT = path.join(p.data, 'out')
   return item
+}
+
+// 闸门：配置引导没走完，不许直接跑技能（首次接触必须先引导）。--force 可跳过（调试用）。
+export function guideGate(force) {
+  if (force) return
+  const st = readGuide()
+  if (!st) throw new Error('这个插件还没配置过：先按 qianchuan-ian-setup 走配置引导（node bootstrap.mjs guide next --json）')
+  if (Number(st.step) < 5) throw new Error('配置引导还没走完（停在第 ' + st.step + ' 步）：先跑 node bootstrap.mjs guide next --json 看下一问；调试可加 --force')
 }
 
 export function instanceLine(item) {

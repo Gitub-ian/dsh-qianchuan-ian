@@ -1,5 +1,6 @@
 # 千川直播盯盘 + 一键控量
 
+> **动手前先自检**：`node bootstrap.mjs guide next --json`；`action` 不为 `null` 就先按 `qianchuan-ian-setup` 技能走配置引导，别直接开始。
 > **v2 插件托管（dsh-qianchuan-ian）**：配置从插件 `skills/live.json` 读（账户与抖音号、投放方式、盯盘节点、ROI 阈值、控量预算、通知渠道）；插件会把它同步成 `targets.json` / `notify.json`（数据目录 `~/.qianchuan-cruise-v2`，`QC_HOME` 指过去）。
 > 执行入口统一走 `node <插件根>/scripts/live.mjs <实例id> hourly`，不要自己建 `~/.qianchuan-cruise` 或手改 targets。
 > 首次配置见 `qianchuan-ian-setup` 技能。

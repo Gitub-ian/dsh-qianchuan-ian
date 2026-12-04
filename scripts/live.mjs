@@ -6,7 +6,7 @@
 // 例：  node scripts/live.mjs live-示例小美 hourly
 //       node scripts/live.mjs live-示例小美 control --aweme 示例小美 --budget 200
 import path from 'node:path'
-import { applyInstanceEnv, resolveInstance } from './instance-env.mjs'
+import { applyInstanceEnv, guideGate, resolveInstance } from './instance-env.mjs'
 import { syncAll } from '../bridge.mjs'
 import { dataPaths } from '../instances.mjs'
 
@@ -25,11 +25,14 @@ function die(msg, code) {
 }
 
 const argv = process.argv.slice(2)
+const force = argv.indexOf('--force') >= 0
+if (force) argv.splice(argv.indexOf('--force'), 1)
 const id = argv[0]
 if (!id) die('用法：node scripts/live.mjs <实例id> <' + Object.keys(SCRIPTS).join('|') + '> [参数...]', 2)
 let item
 try { item = resolveInstance(id) } catch (err) { die(err.message, 2) }
 if (item.kind !== 'live') die('实例 ' + id + ' 是乘方实例，巡航请用巡航实例', 2)
+try { guideGate(force) } catch (err) { die(err.message, 7) }
 const cmd = argv[1]
 if (!cmd) die('没说做什么：' + Object.keys(SCRIPTS).join(' / '), 2)
 if (!SCRIPTS[cmd]) die('不认识的子命令「' + cmd + '」：可用 ' + Object.keys(SCRIPTS).join(' / '), 2)
