@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { dataPaths, ensureDirs, readJson, writeJson } from './instances.mjs'
+import { applyDataFlag, dataPaths, ensureDirs, readJson, writeJson } from './instances.mjs'
 import { readXlsx, writeXlsx } from './assets/cf-product/scripts/xlsx.mjs'
 import { build as buildWhitelistJson } from './assets/cf-product/scripts/whitelist.mjs'
 import { readSkill } from './skills.mjs'
@@ -228,6 +228,7 @@ function directRun() {
 }
 
 if (directRun()) {
+  applyDataFlag(process.argv)
   const cmd = process.argv[2]
   try {
     if (cmd === 'init') console.log('建好模板：' + (ensureTables().join(' / ') || '已存在，没动'))

@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 import {
   EOL,
   KIND_TITLE,
+  applyDataFlag,
   dataPaths,
   isPortListening,
   pad,
@@ -333,6 +334,7 @@ function coerce(text) {
 
 async function main() {
   const argv = process.argv.slice(2)
+  applyDataFlag(argv)
   const cmd = argv[0] || 'show'
   if (cmd === 'show') {
     console.log(JSON.stringify(loadSettings(), null, 2))

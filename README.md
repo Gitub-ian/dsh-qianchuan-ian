@@ -37,6 +37,16 @@ pnpm add dsh-qianchuan-ian
 
 agent 每次先跑 `node bootstrap.mjs guide next --json`，按返回的 `action` 走；`action` 不是 `null` 就先用弹窗问、再执行 `command`。
 
+**最快路径（推荐，少弹授权）**：一次弹窗把所有问题问完，答案写成 `answers.json`，只跑一条命令装完（建目录 + 三张表 + 写全部配置 + 建实例 + 快捷方式 + 同步巡航配置）：
+
+```bash
+node bootstrap.mjs install --file answers.json
+```
+
+没答的可选项自动补默认值；必需项缺了整批不写并列出原因。装完只剩「扫码 → 绑定」。
+
+> **数据目录**：默认在当前工作区里的 `.qianchuan-cruise-v2`（沙箱可直接写，不用每次授权）；老机器上已有 `~/.qianchuan-cruise-v2` 时沿用旧的；`--data <目录>` 或 `QCV2_DATA` 可覆盖。快捷方式与拉起服务会自动带上 `--data`，从桌面启动也认同一个目录。
+
 1. **环境自检**：`node bootstrap.mjs guide`
    查 Node、找 Chrome、建数据目录、生成三张表的空模板。
 2. **选产品线**：`node bootstrap.mjs guide answer product cf|live|both`（弹窗三选一）
@@ -67,7 +77,8 @@ agent 每次先跑 `node bootstrap.mjs guide next --json`，按返回的 `action
 ## 命令速查
 
 ```
-node bootstrap.mjs guide                     # 首次引导（从这里开始）
+node bootstrap.mjs install --file a.json     # 一条命令装完（推荐）
+node bootstrap.mjs guide                     # 首次引导（逐步模式）
 node bootstrap.mjs guide next --json         # 下一步该问什么（机器可读）
 node bootstrap.mjs guide overview --json     # 全部配置项与当前值
 node bootstrap.mjs guide apply --file a.json # 一次写入多项

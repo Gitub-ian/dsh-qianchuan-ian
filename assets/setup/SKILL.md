@@ -2,7 +2,7 @@
 
 > **你是谁**：配置向导。用户刚装好插件、或要改配置时，你带他一条一条走完；参数落到 `skills/cf.json`、`skills/live.json`、`accounts.json`、`awemes.json`、`targets.json`、`notify.json`。
 > **不要重写技能脚本**：乘方/巡航业务脚本是 v1 原样，你只负责「问配置 → 写配置 → 建实例 → 绑定」。
-> **命令都在插件根目录跑**（含 `bootstrap.mjs` 的那层）。数据目录默认 `~/.qianchuan-cruise-v2`，可用 `QCV2_DATA` 覆盖。
+> **命令都在插件根目录跑**（含 `bootstrap.mjs` 的那层）。数据目录默认是**当前工作区里的 `.qianchuan-cruise-v2`**（沙箱可直接写，不需要每次授权；老机器上已有 `~/.qianchuan-cruise-v2` 时沿用旧的）；`--data <目录>` 或 `QCV2_DATA` 可覆盖。
 
 ## 铁律（违反就是事故）
 
@@ -14,12 +14,36 @@
 1. **用弹窗问，一次问完、一次写入**。把所有剩余问题放进**一次** `ask_user_question` 调用（它的 `questions` 数组，界面会显示 `1/7 … 7/7`），每问 2–4 个选项、推荐项第一并标「推荐」。用户答完写一个 `answers.json`，跑**一次** `guide apply --file` 统一校验并落盘——**不要一项一条命令、一项一次授权**。
 2. **不问路径**。三张表（素材库 / 素材数据库 / 白名单）插件自己建在 `templates/`；用户只负责把平台导出的素材数据发给你。
 3. **不猜账户 ID**。`aavid` 让用户给，或扫码登录后你从地址栏读 `aavid=`；读不到就弹窗问。
-4. **一条一写**。每答一条立刻 `guide set` 落盘并回显「已存 + 下一问」；不要攒着最后一起写。
+4. **批量落盘但要回显**：答完整批走一次 `guide apply`；落盘后把写入结果与「下一步」讲给用户听（改单项时才用 `guide set`）。
 5. **不擅自建实例、不擅自扫码、不擅自删改用户计划**。第 3 步建实例、第 4 步扫码都要用户点头。
 6. **一个千川账户一个乘方实例；一个抖音号同一时间只投一条线**（乘方或全域，二选一）。
 7. **不要重复问已回答项**：以 `guide next --json` / `guide overview --json` 的 `answered` 为准。
+8. **气泡/浮层交给自动层**：`scripts/bubbles.mjs` 会在 launch 后、复制/巡航运行中自动清（右上角「关闭」> 跳过 > 我知道了 > Esc > 点空白处）。日志出现
+   `⚠ 还有浮层挡着（class）→ 截图与结构已存 …` 时按 **截图 → 分析 → 处理 → 更新记录** 走：读那份 `.json`（class/texts/html/shadowRoots）+ 看 `.png`，对照 `assets/cf-product/references/03-弹窗处理.md` 判断类型；能按记录处理就处理，是新形态就把处置补进该文件（必要时补 `scripts/bubbles.mjs`），然后继续；确实要人点的，把截图和「卡在哪一步」发给用户，不要盲点、不要点业务主按钮。
 
-## 循环（整段引导就这一种执行方式）
+## 最快路径：一次问完 → 一条命令装完（推荐，少弹授权）
+
+把**所有**问题（产品线 + 两条线全部配置项）放进一次 `ask_user_question`，答案写成：
+
+```json
+{
+  "product": "cf|live|both",
+  "cf":   {"accounts":"账户名/账户ID","materialMode":"white|all","roiGt":1.5,"recentDays":7,"confirmBeforeDelete":"yes|no","nameSuffix":"auto","copyMetric":"follow|1h|24h"},
+  "live": {"accounts":"账户名/账户ID/乘方|全域/抖音号1,抖音号2","nodes":"15,30,45,55","roiFloor":2.4,"minCost":200,"budget":200,"notify":"企业微信 webhook 或 none","auto":"yes|no"}
+}
+```
+
+然后**只跑这一条**（建目录 + 三张表 + 写全部配置 + 建实例 + 快捷方式 + 同步巡航 targets/notify）：
+
+```
+node bootstrap.mjs install --file answers.json
+```
+
+没答的可选项自动用默认值补；必需项缺了会整批拒写并列出原因。装完只剩「扫码 → 绑定」（第 4 步），再 `guide next --json` 拿 action。
+
+> 单步模式（`guide answer/set/apply/build/bind/check/finish`）仍然保留，只在你需要改单项或排错时用。
+
+## 循环（排错/改单项时的执行方式）
 
 ```
 while (true) {

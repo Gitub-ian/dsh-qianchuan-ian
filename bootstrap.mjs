@@ -24,6 +24,7 @@ import {
   KIND_LABEL,
   KIND_TITLE,
   addInstance,
+  applyDataFlag,
   dataPaths,
   desktopDir,
   ensureDirs,
@@ -132,14 +133,14 @@ export function createShortcuts(items, opts) {
     plans.push({
       id: it.id,
       name: it.shortcut || '启动千川-' + (KIND_LABEL[it.kind] || it.kind) + '-' + (it.name || it.key || it.id) + '.lnk',
-      args: '/d /c ""' + nodeExe + '" "' + bootstrapPath + '" launch "' + it.id + '""',
+      args: '/d /c ""' + nodeExe + '" "' + bootstrapPath + '" launch "' + it.id + '" --data "' + p.data + '""',
       desc: '千川 v2 · ' + (KIND_TITLE[it.kind] || it.kind) + ' ' + it.id,
     })
   }
   plans.push({
     id: 'all',
     name: '启动千川-全部.lnk',
-    args: '/d /c ""' + nodeExe + '" "' + bootstrapPath + '" launch --all""',
+    args: '/d /c ""' + nodeExe + '" "' + bootstrapPath + '" launch --all --data "' + p.data + '""',
     desc: '千川 v2 · 启动全部实例',
   })
 
@@ -370,7 +371,7 @@ export function installAutostart(opts) {
   const self = fileURLToPath(import.meta.url)
   const systemRoot = process.env.SystemRoot || 'C:\\Windows'
   const cmdExe = path.join(systemRoot, 'System32', 'cmd.exe')
-  const args = '/d /c ""' + process.execPath + '" "' + self + '" serve""'
+  const args = '/d /c ""' + process.execPath + '" "' + self + '" serve --data "' + p.data + '""'
   const dir = (opts && opts.dir) || startupDir()
   const file = path.join(dir, '千川v2-拉起服务.lnk')
   fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -396,7 +397,7 @@ export async function startDaemon(opts) {
   const self = fileURLToPath(import.meta.url)
   const out = fs.openSync(path.join(p.logs, 'launcher.out.log'), 'a')
   try {
-    const child = spawn(process.execPath, [self, 'serve', '--port', String(port)], {
+    const child = spawn(process.execPath, [self, 'serve', '--port', String(port), '--data', p.data], {
       detached: true,
       stdio: ['ignore', out, out],
     })
@@ -542,6 +543,7 @@ function usage() {
       '千川 v2 · bootstrap',
       '',
       '首次引导（新用户从这里开始）：',
+      '  node bootstrap.mjs install --file answers.json  一条命令装完：建目录+三张表+写全部配置+建实例+快捷方式（推荐，少弹授权）',
       '  node bootstrap.mjs guide                        第0步：环境自检 + 建三张表 + 看引导进度',
       '  node bootstrap.mjs guide answer product cf|live|both   第1步：选产品线',
       '  node bootstrap.mjs guide set cf.accounts 示例账户/1000000000000001   第2步：一张表，一条一条答',
@@ -569,6 +571,7 @@ function usage() {
       '  --no-shortcut            不建快捷方式',
       '  --browser <path>         指定 chrome.exe / msedge.exe',
       '  --json                   机器可读输出',
+      '  --data <目录>            指定数据目录（默认：工作区里的 .qianchuan-cruise-v2，沙箱直接可写、不用授权）',
       '',
       '启动实例：',
       '  node bootstrap.mjs launch <id>              已在听时只把窗口提前',
@@ -828,12 +831,18 @@ async function cmdGuide(args) {
 }
 
 async function main() {
-  const args = parseArgs(process.argv.slice(2))
+  const argv = process.argv.slice(2)
+  applyDataFlag(argv)
+  const args = parseArgs(argv)
   const cmd = args._[0] || 'run'
   if (cmd === 'run' || cmd === 'init' || cmd === 'setup') return cmdRun(args)
   if (cmd === 'launch') return cmdLaunch(args)
   if (cmd === 'serve') return serveDaemon(args)
   if (cmd === 'daemon') return cmdDaemon(args)
+  if (cmd === 'install') {
+    const { cmdInstall } = await import('./guide-cli.mjs')
+    return cmdInstall(args)
+  }
   if (cmd === 'guide') return cmdGuide(args)
   if (cmd === 'tables') {
     const { cmdTables } = await import('./guide-cli.mjs')

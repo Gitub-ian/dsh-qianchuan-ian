@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // 千川 v2 · 实例注册表 / 端口分配 / 实例锁（P0）
 //
-// 数据目录：默认 ~/.qianchuan-cruise-v2；环境变量 QCV2_DATA 可覆盖（测试/迁移用）。
+// 数据目录解析顺序：--data <路径> > QCV2_DATA 环境变量 > 当前目录下的 .qianchuan-cruise-v2 > ~/.qianchuan-cruise-v2。
+// 默认落在「当前工作目录」（即 DSH 会话工作区）里，沙箱可直接写，不需要每次授权；快捷方式/服务会带上 --data 固定住。
 // 端口：乘方 9501+，巡航 9401+，按创建顺序取各自区间的最小空闲端口；写进注册表后不再变化，删实例才回收。
 // 注册表：instances.json（schema 1）。
 // 实例锁：locks/<id>.lock，内容 { id, pid, createdAt, expiresAt, note }。
@@ -26,10 +27,39 @@ export const EOL = os.EOL
 export const LOCK_TTL_MS = 30 * 60 * 1000
 const BACKSLASH = String.fromCharCode(92)
 
+export function workspaceDataDir() {
+  return path.join(process.cwd(), '.qianchuan-cruise-v2')
+}
+
+// 把 --data <路径> 从命令行里摘出来（摘完就不参与后续参数解析），并落到 QCV2_DATA。
+export function applyDataFlag(argv) {
+  const list = Array.isArray(argv) ? argv : []
+  for (let i = 0; i < list.length; i += 1) {
+    const a = String(list[i])
+    if (a === '--data') {
+      const v = list[i + 1]
+      list.splice(i, 2)
+      if (v && String(v).trim()) process.env.QCV2_DATA = String(v).trim()
+      return process.env.QCV2_DATA || ''
+    }
+    if (a.indexOf('--data=') === 0) {
+      const v = a.slice('--data='.length)
+      list.splice(i, 1)
+      if (String(v).trim()) process.env.QCV2_DATA = String(v).trim()
+      return process.env.QCV2_DATA || ''
+    }
+  }
+  return ''
+}
+
 export function dataDir() {
   const custom = process.env.QCV2_DATA
   if (custom && String(custom).trim()) return path.resolve(String(custom).trim())
-  return path.join(os.homedir(), '.qianchuan-cruise-v2')
+  const local = workspaceDataDir()
+  if (fs.existsSync(local)) return local
+  const home = path.join(os.homedir(), '.qianchuan-cruise-v2')
+  if (fs.existsSync(home)) return home
+  return local
 }
 
 export function dataPaths() {
@@ -399,7 +429,9 @@ function cmdRemove(args) {
 }
 
 async function main() {
-  const args = parseArgs(process.argv.slice(2))
+  const argv = process.argv.slice(2)
+  applyDataFlag(argv)
+  const args = parseArgs(argv)
   const cmd = args._[0] || 'list'
   if (cmd === 'list') return cmdList()
   if (cmd === 'add') return cmdAdd(args)

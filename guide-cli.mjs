@@ -94,6 +94,7 @@ export async function cmdGuide(args) {
   const sub = args._[1] || 'status'
   if (sub === 'answer') return cmdAnswer(args)
   if (sub === 'set' || sub === 'config') return cmdSet(args)
+  if (sub === 'install') return cmdInstall(args)
   if (sub === 'build') return cmdBuild(args)
   if (sub === 'bind') return cmdBind(args)
   if (sub === 'check') return cmdCheck(args)
@@ -165,18 +166,9 @@ async function cmdSet(args) {
   return out
 }
 
-async function cmdBuild(args) {
-  let state = requireState()
-  const kinds = pickKinds(args, state)
-  if (!kinds.length) throw new Error('一条技能线都没启用：先 node bootstrap.mjs guide answer product cf|live|both')
-  for (const kind of kinds) {
-    if (!progress(kind).done) {
-      const p = progress(kind)
-      throw new Error('「' + SKILL_TITLE[kind] + '」还有 ' + (p.total - p.answeredCount) + ' 项没答：先 node bootstrap.mjs guide set ' + kind + '.' + (p.next ? p.next.spec.key : '') + ' <值>')
-    }
-  }
+export async function buildInstances(state, kinds, opts) {
+  const skipShortcut = !!(opts && opts.skipShortcut)
   const reg = readRegistry()
-  const skipShortcut = args['no-shortcut'] === true || args['no-shortcut'] === 'true'
   let created = 0
   for (const kind of kinds) {
     const planned = planInstances(Object.assign({}, state, { enabled: { cf: kind === 'cf', live: kind === 'live' } }))
@@ -203,9 +195,63 @@ async function cmdBuild(args) {
     state = recordBuilt(state, kind, ids)
   }
   saveRegistry(reg)
-  console.log('')
-  console.log(renderGuide(state))
   return { state, created }
+}
+
+async function cmdBuild(args) {
+  const state = requireState()
+  const kinds = pickKinds(args, state)
+  if (!kinds.length) throw new Error('一条技能线都没启用：先 node bootstrap.mjs guide answer product cf|live|both')
+  for (const kind of kinds) {
+    if (!progress(kind).done) {
+      const p = progress(kind)
+      throw new Error('「' + SKILL_TITLE[kind] + '」还有 ' + (p.total - p.answeredCount) + ' 项没答：先 node bootstrap.mjs guide set ' + kind + '.' + (p.next ? p.next.spec.key : '') + ' <值>')
+    }
+  }
+  const skipShortcut = args['no-shortcut'] === true || args['no-shortcut'] === 'true'
+  const built = await buildInstances(state, kinds, { skipShortcut })
+  console.log('')
+  console.log(renderGuide(built.state))
+  return { state: built.state, created: built.created }
+}
+
+// 一条命令装完：建目录 + 三张表 + 写全部配置 + 建实例 + 快捷方式 + 同步巡航配置。
+// 用法：node bootstrap.mjs install --file <answers.json>
+// 答案文件：{"product":"cf|live|both","cf":{...},"live":{...}}（cf/live 的键见 guide next --json 的 questions）
+export async function cmdInstall(args) {
+  const file = args.file || args._[2]
+  if (!file) throw new Error('用法：node bootstrap.mjs install --file <answers.json>（一条命令装完，少弹授权）')
+  if (!fs.existsSync(file)) throw new Error('没有这个文件：' + file)
+  const payload = readAnswersFile(file)
+  const hasCf = payload.cf && typeof payload.cf === 'object' && Object.keys(payload.cf).length
+  const hasLive = payload.live && typeof payload.live === 'object' && Object.keys(payload.live).length
+  const product = String(payload.product || payload['产品线'] || '').trim() || (hasCf && hasLive ? 'both' : hasCf ? 'cf' : hasLive ? 'live' : '')
+  if (!product) throw new Error('答案文件里没有产品线：加 "product": "cf|live|both"，或至少给 cf / live 的配置')
+  let state = readGuide() || ensureGuide()
+  state = await envCheck(state)
+  state = answerProduct(state, product)
+  console.log('✔ 产品线：' + (state.product === 'both' ? '两条都要（乘方 + 巡航）' : SKILL_TITLE[state.enabled.cf ? 'cf' : 'live']))
+  const applied = applyAnswers(payload)
+  // 没答的可选项用默认值补齐（必需的没答会在这里被下面 pickKinds 之后的检查拦下）
+  const filled = []
+  for (const kind of SKILL_KEYS) {
+    if (!state.enabled[kind]) continue
+    for (const row of progress(kind).rows) {
+      if (row.answered || row.spec.required || row.spec.default === undefined) continue
+      answer(kind, row.spec.key, row.spec.default)
+      filled.push(kind + '.' + row.spec.key)
+    }
+  }
+  state = advanceAfterConfig(readGuide() || state)
+  console.log('✔ 配置一次写入 ' + applied.written + ' 项：' + applied.plans.map((p) => p.kind + '.' + p.key).join('、'))
+  if (filled.length) console.log('✔ 没答的项用默认值：' + filled.join('、'))
+  const kinds = pickKinds(args, state)
+  const skipShortcut = args['no-shortcut'] === true || args['no-shortcut'] === 'true'
+  const built = await buildInstances(state, kinds, { skipShortcut })
+  console.log('')
+  console.log(renderGuide(built.state))
+  if (built.created) console.log('下一步：node bootstrap.mjs guide next --json（扫码登录 → 绑定账户）')
+  return { state: built.state, written: applied.written, created: built.created }
 }
 
 async function cmdBind(args) {
@@ -494,13 +540,15 @@ async function cmdSkip(args) {
 // 一次写入：把弹窗问到的所有答案一起校验、一起落盘（避免一项一次授权）。
 // 用法：node bootstrap.mjs guide apply --file <answers.json>
 // 文件格式：{"cf":{"materialMode":"all","roiGt":1.5},"live":{"budget":200}}
-export async function cmdApply(args) {
-  const file = args.file || args._[2]
-  if (!file) throw new Error('用法：node bootstrap.mjs guide apply --file <answers.json>')
-  if (!fs.existsSync(file)) throw new Error('没有这个文件：' + file)
+function readAnswersFile(file) {
   let payload
   try { payload = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (err) { throw new Error('答案文件不是合法 JSON：' + err.message) }
   if (payload && payload.answers && typeof payload.answers === 'object') payload = payload.answers
+  return payload && typeof payload === 'object' ? payload : {}
+}
+
+// 一批答案一起校验、一起落盘（apply 与 install 共用）
+export function applyAnswers(payload) {
   const plans = []
   const errors = []
   for (const kind of SKILL_KEYS) {
@@ -525,11 +573,20 @@ export async function cmdApply(args) {
     saved['_' + plan.key] = true
     writeSkill(plan.kind, saved)
   }
+  return { plans, written: plans.length }
+}
+
+export async function cmdApply(args) {
+  const file = args.file || args._[2]
+  if (!file) throw new Error('用法：node bootstrap.mjs guide apply --file <answers.json>')
+  if (!fs.existsSync(file)) throw new Error('没有这个文件：' + file)
+  const payload = readAnswersFile(file)
+  const { plans, written } = applyAnswers(payload)
   let state = readGuide()
   if (!state) state = ensureGuide()
   state = advanceAfterConfig(state)
   syncAll()
-  console.log('✔ 已一次写入 ' + plans.length + ' 项：' + plans.map((p) => p.kind + '.' + p.key).join('、'))
+  console.log('✔ 已一次写入 ' + written + ' 项：' + plans.map((p) => p.kind + '.' + p.key).join('、'))
   for (const kind of SKILL_KEYS) {
     if (!readSkill(kind).enabled) continue
     console.log('')

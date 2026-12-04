@@ -162,7 +162,8 @@ export function bindLedger(state, kind, item, info) {
   if (kind === 'cf') {
     if (!/^[0-9]{5,}$/.test(rawId)) throw new Error('账户ID（aavid）要 5 位以上数字，收到：' + rawId)
   } else {
-    if (rawId && !/^[0-9]{5,}$/.test(rawId)) throw new Error('抖音号ID 要 5 位以上数字（也可以不填，只写名称），收到：' + rawId)
+    // 抖音号 ID 是平台给的字母数字串（如 abc123、xm1234abc），不是纯数字；不想填就只写名称
+    if (rawId && !/^[A-Za-z0-9._-]{1,64}$/.test(rawId)) throw new Error('抖音号ID 是平台给的字母数字串（比如 abc123，可含字母/数字/下划线/点/短横），不是纯数字也可以；不填就只写名称：--nickname <抖音号名称>。收到：' + rawId)
     if (!rawId && !nickname) throw new Error('抖音号至少要给名称：--nickname <抖音号名称>')
   }
   const ledger = readLedger(kind)

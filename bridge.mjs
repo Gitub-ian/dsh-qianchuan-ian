@@ -42,11 +42,20 @@ export function buildTargets(skill) {
   const s = skill || readSkill('live')
   const accounts = []
   const targets = []
+  // 绑定时如果用户给了抖音号 ID（字母数字串，可空），就写进 awemeUniqueId；targets id 优先用 ID，避免同名号串台
+  const ledger = readJson(dataPaths().awemes, { schema: 1, items: [] })
+  const bound = (ledger && Array.isArray(ledger.items)) ? ledger.items : []
+  const uidOf = (name) => {
+    const want = String(name == null ? '' : name).trim()
+    const hit = bound.find((x) => x && String(x.nickname || '').trim() === want && String(x.awemeId || '').trim())
+    return hit ? String(hit.awemeId).trim() : ''
+  }
   for (const a of (s.accounts || [])) {
     const key = accountKey(a.aavid)
     accounts.push({ key, aavid: String(a.aavid), name: a.name, entry: a.placement === 'square' ? 'square' : 'uniprom' })
     for (const name of (a.awemes || [])) {
-      targets.push({ id: key + '/' + name, account: key, awemeName: name, awemeUniqueId: null, ads: [], rules: {}, enabled: true })
+      const uid = uidOf(name)
+      targets.push({ id: key + '/' + (uid || name), account: key, awemeName: name, awemeUniqueId: uid || null, ads: [], rules: {}, enabled: true })
     }
   }
   const hourly = {

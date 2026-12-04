@@ -12,6 +12,7 @@ const { SKILL_KEYS, FIELDS, isAccountId, parseAccountLine, parseValue, readSkill
 const { ensureTables, tablePaths, mergeRows, readDatabase, extractFromXlsx, buildWhitelist, libStatus } = await import('./tables.mjs')
 const { cfEnv, buildTargets, syncAll, parseNotify } = await import('./bridge.mjs')
 const { ensureDirs, dataPaths, addInstance, readRegistry, saveRegistry, readJson, acquireLock, releaseLock, lockState } = await import('./instances.mjs')
+const instances = await import('./instances.mjs')
 const G = await import('./guide.mjs')
 const { collectCheck } = await import('./config.mjs')
 
@@ -177,8 +178,16 @@ await t('引导状态机：产品线 → 配置 → 建实例 → 绑定 → 收
   assert.equal(st.step, 4)
   const one = G.bindLedger(st, 'cf', cfItem, { aavid: '1000000000000001', name: '示例账户' })
   assert.equal(one.state.step, 4)
-  const two = G.bindLedger(one.state, 'live', liveItem, { awemeId: '1234567890123', nickname: '示例小美' })
+  // 抖音号 ID 是字母数字串，不是纯数字（2026-12-05 用户纠正）
+  assert.throws(() => G.bindLedger(one.state, 'live', liveItem, { awemeId: '示例 小美', nickname: '示例小美' }), /字母数字/)
+  const two = G.bindLedger(one.state, 'live', liveItem, { awemeId: 'xm1234abc', nickname: '示例小美' })
   assert.equal(two.state.step, 5)
+  assert.equal(two.entry.awemeId, 'xm1234abc')
+  // 绑到的 ID 要能进 targets.json，同名号靠它区分
+  const liveTargets = buildTargets(readSkill('live'))
+  const hitT = liveTargets.targets.find((x) => x.awemeName === '示例小美')
+  assert.equal(hitT.awemeUniqueId, 'xm1234abc')
+  assert.equal(hitT.id, liveTargets.accounts[0].key + '/xm1234abc')
   assert.throws(() => G.bindLedger(two.state, 'cf', { id: 'cf-other', kind: 'cf' }, { aavid: '1000000000000001' }), /已经绑/)
   const fin = G.finish(two.state)
   assert.ok(fin.finishedAt)
@@ -203,6 +212,46 @@ await t('体检表覆盖三张表与技能配置', async () => {
   const tbl = out.rows.filter((r) => r.group === '三张表')
   assert.equal(tbl.length >= 3, true)
   assert.equal(typeof out.summary.ok, 'number')
+})
+
+await t('数据目录：没设 QCV2_DATA 时优先工作区里的 .qianchuan-cruise-v2', () => {
+  const prev = process.env.QCV2_DATA
+  const cwd0 = process.cwd()
+  const dir = fs.mkdtempSync(path.join(WORK, 'cwd-'))
+  fs.mkdirSync(path.join(dir, '.qianchuan-cruise-v2'))
+  delete process.env.QCV2_DATA
+  process.chdir(dir)
+  try {
+    assert.equal(instances.dataDir(), path.join(dir, '.qianchuan-cruise-v2'))
+  } finally {
+    process.chdir(cwd0)
+    process.env.QCV2_DATA = prev
+  }
+})
+
+await t('install 一条命令装完：写配置 + 建实例 + 三张表', async () => {
+  const answers = path.join(WORK, 'answers.json')
+  fs.writeFileSync(answers, JSON.stringify({
+    product: 'both',
+    cf: { accounts: '示例账户/1000000000000001', materialMode: 'all' },
+    live: { accounts: '示例账户/1000000000000001/乘方/示例小美', notify: 'none' },
+  }))
+  fs.rmSync(G.guideFile(), { force: true })
+  try { fs.rmSync(path.join(path.dirname(dataPaths().instances), 'skills'), { recursive: true, force: true }) } catch (err) { /* ignore */ }
+  const { cmdInstall } = await import('./guide-cli.mjs')
+  const log = console.log
+  console.log = () => {}
+  try {
+    await cmdInstall({ _: ['install'], file: answers, 'no-shortcut': true })
+  } finally {
+    console.log = log
+  }
+  assert.equal(progress('cf').done, true)
+  assert.equal(progress('live').done, true)
+  const st = G.readGuide()
+  assert.equal(st.step, 4)
+  assert.equal(readRegistry().items.filter((it) => it.kind === 'cf').length >= 1, true)
+  assert.equal(fs.existsSync(tablePaths().db), true)
 })
 
 const failed = results.filter((r) => !r.ok)
