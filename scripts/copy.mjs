@@ -11,6 +11,7 @@ import { readSkill } from '../skills.mjs'
 import { cfEnv } from '../bridge.mjs'
 import { acquireLock, dataPaths, readJson, releaseLock } from '../instances.mjs'
 import { ensureTables } from '../tables.mjs'
+import { startWatcher } from './bubbles.mjs'
 
 function die(msg, code) {
   console.error('✘ ' + msg)
@@ -100,6 +101,9 @@ async function ensureQianchuanTab() {
 
 async function main() {
   await ensureQianchuanTab().catch((err) => { console.error('⚠ 标签页准备失败：' + err.message) })
+  // 新手引导气泡会吞点击：跑的过程中持续清（4 秒一轮，进程退出即停）
+  const stopBubbles = startWatcher(item.port, { intervalMs: 4000, label: '乘方' })
+  process.on('exit', stopBubbles)
   const { instanceLine } = await import('./instance-env.mjs')
   console.log(instanceLine(item))
   console.log('[v2] 乘方配置：素材 ' + (skill.materialMode === 'all' ? '全选' : '白名单 ROI > ' + skill.roiGt + ' / 近 ' + skill.recentDays + ' 天') +

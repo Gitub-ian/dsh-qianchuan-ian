@@ -309,6 +309,15 @@ export async function activateInstance(item) {
   return { activated: true, targetId: pick.id, url: url(pick) }
 }
 
+async function sweepBubblesOnce(port, label) {
+  try {
+    const mod = await import('./scripts/bubbles.mjs')
+    return await mod.sweepPort(Number(port), label)
+  } catch (err) {
+    return { error: err.message }
+  }
+}
+
 export async function launchOne(item, settings) {
   const port = Number(item.port)
   if (await isPortListening(port, 400)) {
@@ -318,7 +327,8 @@ export async function launchOne(item, settings) {
     } catch (err) {
       win = { activated: false, reason: err.message }
     }
-    return { id: item.id, port, ok: true, listening: true, via: 'existing', activated: !!win.activated, window: win }
+    const bubbles = await sweepBubblesOnce(port, item.id)
+    return { id: item.id, port, ok: true, listening: true, via: 'existing', activated: !!win.activated, window: win, bubbles }
   }
   const daemon = await daemonStatus()
   if (daemon.running) {
@@ -330,12 +340,14 @@ export async function launchOne(item, settings) {
     }
     const one = res && Array.isArray(res.results) ? res.results[0] : null
     if (!one) throw new Error((res && res.error) || '拉起服务没有返回结果')
+    if (one.ok) one.bubbles = await sweepBubblesOnce(one.port || port, item.id)
     return Object.assign({ via: 'daemon' }, one)
   }
   try {
     const spawned = await spawnBrowser(item, settings)
     const up = await waitPort(port, 20000)
-    return Object.assign({ ok: up, ready: up, listening: false, via: 'direct' }, spawned)
+    const bubbles = up ? await sweepBubblesOnce(port, item.id) : null
+    return Object.assign({ ok: up, ready: up, listening: false, via: 'direct', bubbles }, spawned)
   } catch (err) {
     if (String(err && err.message).toUpperCase().includes('EPERM')) {
       throw new Error(
@@ -535,7 +547,7 @@ function usage() {
       '  node bootstrap.mjs guide set cf.accounts 示例账户/1000000000000001   第2步：一张表，一条一条答',
       '  node bootstrap.mjs guide build [--no-shortcut]  第3步：按配置建实例',
       '  node bootstrap.mjs guide bind <id> --aavid <账户ID> --name <账户名>     第4步：扫码后绑乘方',
-      '  node bootstrap.mjs guide bind <id> --aweme-id <ID> --nickname <昵称>     第4步：扫码后绑巡航',
+      '  node bootstrap.mjs guide bind <id> --nickname <抖音号名称> [--aweme-id <ID>]  第4步：扫码后绑巡航',
       '  node bootstrap.mjs guide check                  第5步：体检（顺手算白名单）',
       '  node bootstrap.mjs guide finish                 收工卡：以后怎么说就能用',
       '  node bootstrap.mjs guide data <导出.xlsx>        素材数据丢给它，自动并库并重建白名单',

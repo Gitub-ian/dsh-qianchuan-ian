@@ -140,14 +140,15 @@ node bootstrap.mjs guide build            # 加 --no-shortcut 不建桌面快捷
 
 1. 拉起浏览器：`node bootstrap.mjs launch <实例id>`（会自己开 Chrome）。
 2. 用户不在电脑前：把登录页二维码截图发到聊天（企业微信通道），并告诉用户扫完回一句。
-3. 绑定（ID 从页面地址栏读，读不到就弹窗问）：
+3. 绑定：乘方账户必须有 aavid（从页面地址栏读，读不到就弹窗问）；**巡航的抖音号只给名称就行**，ID 可选（用来区分同名号）。
 
 ```
 node bootstrap.mjs guide bind cf-示例账户 --aavid 1000000000000001 --name 示例账户
-node bootstrap.mjs guide bind live-示例小美 --aweme-id 1234567890123 --nickname 示例小美
+node bootstrap.mjs guide bind live-示例小美 --nickname 示例小美
+# 同名抖音号需要区分时再补：--aweme-id 1234567890123
 ```
 
-绑定写 `accounts.json` / `awemes.json`；同一账户绑第二个实例会被拒绝（一账户一实例）。
+绑定写 `accounts.json` / `awemes.json`；同一账户/同一抖音号绑第二个实例会被拒绝（一个账户或抖音号只建一个实例）。
 
 ## 第 5 步 · 体检收工
 

@@ -156,14 +156,27 @@ export function readLedger(kind) {
 }
 
 export function bindLedger(state, kind, item, info) {
-  const id = String((info && (kind === 'cf' ? info.aavid : info.awemeId)) || '').trim()
-  if (!/^[0-9]{5,}$/.test(id)) throw new Error((kind === 'cf' ? '账户ID（aavid）' : '抖音号ID（awemeId）') + '要 5 位以上数字，收到：' + id)
+  // 乘方绑账户必须给 aavid；巡航绑抖音号只给名称就行，ID 可选（有 ID 更准，用来区分同名号）
+  const rawId = String((info && (kind === 'cf' ? info.aavid : info.awemeId)) || '').trim()
+  const nickname = String((info && info.nickname) || item.name || '').trim()
+  if (kind === 'cf') {
+    if (!/^[0-9]{5,}$/.test(rawId)) throw new Error('账户ID（aavid）要 5 位以上数字，收到：' + rawId)
+  } else {
+    if (rawId && !/^[0-9]{5,}$/.test(rawId)) throw new Error('抖音号ID 要 5 位以上数字（也可以不填，只写名称），收到：' + rawId)
+    if (!rawId && !nickname) throw new Error('抖音号至少要给名称：--nickname <抖音号名称>')
+  }
   const ledger = readLedger(kind)
-  const dup = ledger.items.find((x) => x && x.instanceId !== item.id && (kind === 'cf' ? String(x.aavid) === id : String(x.awemeId) === id))
-  if (dup) throw new Error('这个' + (kind === 'cf' ? '账户' : '抖音号') + '（' + id + '）已经绑在 ' + dup.instanceId + ' 上了：一个' + (kind === 'cf' ? '账户' : '抖音号') + '只建一个实例')
+  const norm = (v) => String(v || '').trim()
+  const dup = ledger.items.find((x) => {
+    if (!x || x.instanceId === item.id) return false
+    if (kind === 'cf') return String(x.aavid) === rawId
+    if (rawId) return String(x.awemeId) === rawId
+    return !norm(x.awemeId) && norm(x.nickname) === nickname
+  })
+  if (dup) throw new Error('这个' + (kind === 'cf' ? '账户' : '抖音号') + '（' + (rawId || nickname) + '）已经绑在 ' + dup.instanceId + ' 上了：一个' + (kind === 'cf' ? '账户' : '抖音号') + '只建一个实例')
   const entry = kind === 'cf'
-    ? { instanceId: item.id, key: item.key, name: (info && info.name) || item.name, aavid: id, orgId: (info && info.orgId) || '', loginAt: new Date().toISOString(), source: 'guide-bind' }
-    : { instanceId: item.id, key: item.key, nickname: (info && info.nickname) || item.name, awemeId: id, loginAt: new Date().toISOString(), source: 'guide-bind' }
+    ? { instanceId: item.id, key: item.key, name: (info && info.name) || item.name, aavid: rawId, orgId: (info && info.orgId) || '', loginAt: new Date().toISOString(), source: 'guide-bind' }
+    : { instanceId: item.id, key: item.key, nickname, awemeId: rawId, loginAt: new Date().toISOString(), source: 'guide-bind' }
   const kept = ledger.items.filter((x) => x && x.instanceId !== item.id)
   kept.push(entry)
   writeJson(ledgerFile(kind), { schema: 1, items: kept })
@@ -225,7 +238,7 @@ export function renderGuide(state) {
       if (todo.length) lines.push('  ' + kind + '：' + todo.join(' / '))
     }
     lines.push('命令：node bootstrap.mjs launch <实例id>  然后扫码；再 node bootstrap.mjs guide bind <实例id> --aavid <账户ID> [--name <账户名>]')
-    lines.push('（巡航实例用 --aweme-id <抖音号ID> --nickname <抖音号名称>）')
+    lines.push('（巡航实例：--nickname <抖音号名称> 就行，--aweme-id <抖音号ID> 可选，用来区分同名号）')
   }
   if (s.step >= 5) {
     lines.push('')

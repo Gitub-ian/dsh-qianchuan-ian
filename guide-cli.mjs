@@ -210,7 +210,7 @@ async function cmdBuild(args) {
 
 async function cmdBind(args) {
   const id = args._[2]
-  if (!id) throw new Error('用法：node bootstrap.mjs guide bind <实例id> --aavid <账户ID> --name <账户名> | --aweme-id <ID> --nickname <昵称>')
+  if (!id) throw new Error('用法：node bootstrap.mjs guide bind <实例id> --aavid <账户ID> --name <账户名> | --nickname <抖音号名称> [--aweme-id <ID>]')
   const reg = readRegistry()
   const bare = String(id).replace(/^(cf|live)-/i, '')
   const prefixed = /^(cf|live)-/i.test(String(id)) ? String(id).split('-')[0].toLowerCase() : ''
@@ -229,10 +229,10 @@ async function cmdBind(args) {
     if (v !== undefined && v !== true) info[flagMap[flag]] = String(v)
   }
   if (item.kind === 'cf' && !info.aavid) throw new Error('乘方实例要带 --aavid <账户ID>（千川地址栏 aavid= 后面那串数字）')
-  if (item.kind === 'live' && !info.awemeId) throw new Error('巡航实例要带 --aweme-id <抖音号ID>')
+  if (item.kind === 'live' && !info.awemeId && !info.nickname) throw new Error('巡航实例给抖音号名称就行：--nickname <抖音号名称>（有 ID 可加 --aweme-id）')
   const out = bindLedger(state, item.kind, item, info)
   const e = out.entry
-  const label = item.kind === 'cf' ? (e.name || e.key) + ' / ' + e.aavid : (e.nickname || e.key) + ' / ' + e.awemeId
+  const label = item.kind === 'cf' ? (e.name || e.key) + ' / ' + e.aavid : (e.nickname || e.key) + (e.awemeId ? ' / ' + e.awemeId : '')
   console.log('✔ 已绑定 ' + item.id + '：' + label + '（写入 ' + (item.kind === 'cf' ? 'accounts.json' : 'awemes.json') + '）')
   if (out.missing.length) console.log('  还剩 ' + out.missing.length + ' 个没绑：' + out.missing.join(' / '))
   syncAll()
@@ -395,7 +395,7 @@ function unboundInstances(state, kinds) {
         port: it.port,
         command: kind === 'cf'
           ? 'node bootstrap.mjs guide bind ' + it.id + ' --aavid <账户ID> --name <账户名>'
-          : 'node bootstrap.mjs guide bind ' + it.id + ' --aweme-id <抖音号ID> --nickname <昵称>',
+          : 'node bootstrap.mjs guide bind ' + it.id + ' --nickname <抖音号名称>（ID 可选：--aweme-id <ID>）',
       })
     }
   }

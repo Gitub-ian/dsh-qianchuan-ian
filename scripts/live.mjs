@@ -9,6 +9,7 @@ import path from 'node:path'
 import { applyInstanceEnv, guideGate, resolveInstance } from './instance-env.mjs'
 import { syncAll } from '../bridge.mjs'
 import { dataPaths } from '../instances.mjs'
+import { startWatcher } from './bubbles.mjs'
 
 const SCRIPTS = {
   hourly: 'hourly.mjs',
@@ -48,6 +49,10 @@ try {
 
 const { instanceLine } = await import('./instance-env.mjs')
 console.log(instanceLine(item))
+
+// 新手引导气泡会吞点击：跑的过程中持续清（3 秒一轮，进程退出即停）
+const stopBubbles = startWatcher(item.port, { intervalMs: 3000, label: '巡航' })
+process.on('exit', stopBubbles)
 
 process.argv = [process.argv[0], SCRIPTS[cmd]].concat(argv.slice(2))
 process.env.QC_LIVE_INSTANCE = id
