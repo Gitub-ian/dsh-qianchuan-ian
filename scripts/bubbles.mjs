@@ -105,6 +105,16 @@ const FIND_JS = `(() => {
     }
   };
   walk(document, 0);
+  // 2026-12-06 登记 P6：乘方「联盟合作达人自动投」推广弹窗（.tools-vmok-plugin-modal__wrap）
+  // 关闭按钮 .tools-vmok-plugin-modal__close-icon 是 24×24 的无文字 div，被通用规则的小尺寸过滤挡掉，单独兜一层
+  for (const el of document.querySelectorAll('.tools-vmok-plugin-modal__close-icon, [class*="vmok-plugin-modal"][class*="close-icon"]')) {
+    if (seen.has(el) || inDrawer(el)) continue;
+    seen.add(el);
+    const r = el.getBoundingClientRect();
+    if (!(r.width > 3 && r.height > 3)) continue;
+    if (r.left < -2 || r.top < -2 || r.right > innerWidth + 2 || r.bottom > innerHeight + 2) continue;
+    push('close', '弹窗关闭', r);
+  }
   out.sort((a, b) => (a.type === b.type ? 0 : a.type === 'close' ? -1 : 1));
   return out.slice(0, 10);
 })()`

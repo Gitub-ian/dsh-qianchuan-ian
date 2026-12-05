@@ -55,7 +55,9 @@ export function buildTargets(skill) {
     accounts.push({ key, aavid: String(a.aavid), name: a.name, entry: a.placement === 'square' ? 'square' : 'uniprom' })
     for (const name of (a.awemes || [])) {
       const uid = uidOf(name)
-      targets.push({ id: key + '/' + (uid || name), account: key, awemeName: name, awemeUniqueId: uid || null, ads: [], rules: {}, enabled: true })
+      // 计划 ID（ad_id）映射：live.json 的 awemeAds 里按抖音号登记，巡航靠它跳过 ad-map 反查
+      const ads = ((a.awemeAds && a.awemeAds[name]) || []).map(String).filter((x) => /^\d{6,}$/.test(x))
+      targets.push({ id: key + '/' + (uid || name), account: key, awemeName: name, awemeUniqueId: uid || null, ads, rules: {}, enabled: true })
     }
   }
   const hourly = {
@@ -85,6 +87,17 @@ export function syncLiveConfig(skill) {
   const p = dataPaths()
   const s = skill || readSkill('live')
   const targets = buildTargets(s)
+  // 保住用户手工加到 targets.json 的 ads：live.json 没登记时不要每轮启动被清空
+  try {
+    const old = readJson(path.join(p.data, 'targets.json'), null)
+    const oldAds = new Map()
+    for (const t of ((old && old.targets) || [])) {
+      if (t && Array.isArray(t.ads) && t.ads.length) oldAds.set(t.id, t.ads)
+    }
+    for (const t of targets.targets) {
+      if (!t.ads.length && oldAds.has(t.id)) t.ads = oldAds.get(t.id)
+    }
+  } catch (e) { /* 旧文件坏了就算了，按 buildTargets 的来 */ }
   writeJson(path.join(p.data, 'targets.json'), targets)
   const channels = parseNotify(s.notify)
   writeJson(path.join(p.data, 'notify.json'), { channels })

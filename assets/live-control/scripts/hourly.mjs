@@ -15,7 +15,7 @@ import path from 'node:path'
 import { sleep } from './cdp-lib.mjs'
 import { expr, setExprVariant } from './expr-util.mjs'
 import { runControl } from './control-lib.mjs'
-import { ensureAccount, ensureTabFor, listUrl, detailUrl } from './account-lib.mjs'
+import { ensureAccount, ensureTabFor, listUrl, detailUrl, setEntryStateFile } from './account-lib.mjs'
 import { loadTargets, paths, resolveRule, groupByAccount, judgeHourly, appendJsonl, entryLabel, deliveringAccount } from './store.mjs'
 import { notify } from './notify.mjs'
 
@@ -46,11 +46,12 @@ const START_AT = arg('start-at', '')                 // 例：--start-at 07:00 �
 const START_AT_MS = START_AT ? deadlineOf(START_AT) : 0
 
 const P = paths()
+setEntryStateFile(path.join(P.home, 'entry-state.json'))
 const pad = (n) => String(n).padStart(2, '0')
 const r2 = (n) => Math.round(Number(n) * 100) / 100
 const log = (...a) => console.log(new Date().toLocaleTimeString('zh-CN'), ...a)
 const jl = appendJsonl
-const cfg = loadTargets()
+let cfg = loadTargets()
 
 if (!fs.existsSync(P.notify)) log('提示：' + P.notify + ' 不存在，异常也不会推送（可选功能，notify.sample.json 可复制一份）')
 
@@ -153,6 +154,67 @@ async function pageFor(acct) {
   return p
 }
 
+// ---------- 从列表接口自动取「抖音号 → 计划ID」 ----------
+const PLAN_CAPTURED = new Set()
+function adMapFile(acct) { return path.join(P.home, 'ad-map-' + acct.aavid + '.json') }
+function readAdMapFile(acct) {
+  try { const f = adMapFile(acct); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : { ads: {} } } catch (e) { return { ads: {} } }
+}
+function writeAdMapFile(acct, map) {
+  try { fs.mkdirSync(P.home, { recursive: true }); fs.writeFileSync(adMapFile(acct), JSON.stringify(map, null, 1)) } catch (e) { /* 记录失败不影响巡航 */ }
+}
+// 列表接口 list-optional/list-required 的返回里同时有 adInfos(计划ID+计划名) 和 adRoomInfoMap(计划→直播间 anchor)，
+// 前者给 ad_id，后者给抖音号昵称/唯一ID —— 这就是「按抖音号昵称自动拿计划ID」的数据来源。
+function attachPlanCapture(page, acct) {
+  if (PLAN_CAPTURED.has(acct.aavid)) return
+  PLAN_CAPTURED.add(acct.aavid)
+  page.on('Network.responseReceived', async (e) => {
+    const u = (e.response && e.response.url) || ''
+    if (!/\/ad\/api\/.*(list-optional|list-required)/i.test(u)) return
+    try {
+      const b = await page.send('Network.getResponseBody', { requestId: e.requestId })
+      const j = JSON.parse(b.body)
+      const infos = (j.data && j.data.adInfos) || []
+      const rooms = (j.data && j.data.adRoomInfoMap) || {}
+      const map = readAdMapFile(acct)
+      map.ads = map.ads || {}
+      let changed = 0
+      for (const it of infos) {
+        const id = String((it && it.id) || '')
+        if (!/^\d{6,}$/.test(id)) continue
+        const rs = rooms[id] || []
+        const anchor = (rs[0] && rs[0].anchor) || {}
+        const cur = map.ads[id] || {}
+        const next = {
+          name: anchor.name || cur.name || '',
+          uniqueId: anchor.id || cur.uniqueId || null,
+          shortId: anchor.shortId || cur.shortId || null,
+          planName: (it && it.name) || cur.planName || null,
+        }
+        if (JSON.stringify(cur) !== JSON.stringify(next)) { map.ads[id] = next; changed++ }
+      }
+      if (changed) writeAdMapFile(acct, map)
+    } catch (err) { /* 抓不到就沿用旧映射 */ }
+  })
+  page.send('Network.enable', {}).catch(() => {})
+}
+
+/** 配置里没写计划ID 的目标：用抓到的对照表自动补（手填的永远优先、不会被覆盖） */
+function autoFillAds(group, acct, say) {
+  const map = readAdMapFile(acct)
+  const ads = map.ads || {}
+  for (const t of group.targets) {
+    if ((t.ads || []).length) continue
+    const ids = Object.entries(ads)
+      .filter(([, v]) => v && (v.name === t.awemeName || (t.awemeUniqueId && String(v.uniqueId) === String(t.awemeUniqueId))))
+      .map(([k]) => k)
+    if (ids.length) {
+      t.ads = ids
+      if (say) say('自动匹配计划ID：' + t.awemeName + ' → ' + ids.join(',') + '（' + ids.length + ' 个计划）')
+    }
+  }
+}
+
 async function gatherAccount(group) {
   const acct = group.account
   const stage = {}
@@ -170,6 +232,7 @@ async function gatherAccount(group) {
   stage.accountMs = Date.now() - t
   if (!acc || !acc.ok) { out.err = (acc && acc.err) || 'account-not-ready'; stage.totalMs = Date.now() - t0; return out }
   out.accountId = acc.account.id
+  attachPlanCapture(page, acct)
 
   // 每轮强制刷新列表页：SPA 内部点击导航不会重新拉「调控工具」图标，
   // 控量结束后图标仍会残留，导致把「已结束」误判成「还在控」而漏控。
@@ -191,6 +254,7 @@ async function gatherAccount(group) {
 
   log('    [' + acct.key + '] 查分时数据…')
   t = Date.now()
+  autoFillAds(group, acct, (m) => log('    ' + m))
   const groupAds = [...new Set(group.targets.flatMap((x) => x.ads || []).map(String).filter((id) => /^\d{6,}$/.test(id)))]
   const data = JSON.parse(await page.eval(expr('hourly-data.js', { '{{ADV}}': acct.aavid, '{{ADS}}': JSON.stringify(groupAds) })))
   stage.queryMs = Date.now() - t
@@ -208,7 +272,7 @@ async function gatherAccount(group) {
     const hr = targetHour(data, target, adMap)
     let row = rows.find((r) => (target.awemeUniqueId && r.aweme === target.awemeUniqueId) || r.aweme === target.awemeName || (target.awemeName && r.aweme.includes(target.awemeName.slice(0, 4)))) || null
     // 刷新没就绪时，上面那份一次性快照不可信（2026-11-30 15:55 由此误报 row-not-found）→ 重读最多 12s
-    if (!row && !rf) { log('      刷新未就绪且快照里没有该行，重读最多 12s…'); row = await readRowOf(page, target, 12000) }
+    if (!row && !rf) { log('      刷新未就绪且快照里没有该行，重读最多 25s…'); row = await readRowOf(page, target, 25000) }
     if (row) pageNotReady.delete(target.id)
     const acts = readJsonl(P.actions).filter((a) => a.ok && !a.dryRun && a.aavid === acct.aavid && a.aweme === target.awemeName)
     const other = target.delivery === 'standby' ? deliveringAccount(cfg, target) : null
@@ -233,7 +297,7 @@ async function gatherAccount(group) {
         pageNotReady.set(target.id, n)
         const retryAt = Date.now() + 120000
         if (n <= 3 && typeof extras !== 'undefined') extras.push(retryAt)
-        d = { action: 'skip', anomaly: 'page-not-ready', retryAt: n <= 3 ? retryAt : undefined, reason: 'page-not-ready：列表刷新后未就绪，重读 12s 仍读不到该抖音号（页面没渲染出来，不是解绑/改名）；' + (n <= 3 ? hm2(retryAt) + ' 加跑一轮（第 ' + n + '/3 次）' : '已连续 ' + n + ' 轮未就绪，停止加跑，等下个节点') }
+        d = { action: 'skip', anomaly: 'page-not-ready', retryAt: n <= 3 ? retryAt : undefined, reason: 'page-not-ready：列表刷新后未就绪，重读 25s 仍读不到该抖音号（页面没渲染出来，不是解绑/改名）；' + (n <= 3 ? hm2(retryAt) + ' 加跑一轮（第 ' + n + '/3 次）' : '已连续 ' + n + ' 轮未就绪，停止加跑，等下个节点') }
       } else {
         d = { action: 'skip', anomaly: 'row-not-found', reason: 'row-not-found：页面已就绪，但列表里确实没有这个抖音号（是否已解绑/改名？）' }
       }
@@ -279,7 +343,9 @@ async function gatherAccount(group) {
     }
     out.decisions.push(rec)
     if (d.anomaly) {
-      out.anomalies.push({ aweme: rec.aweme, kind: d.anomaly, msg: d.reason, hour: hr.hour, shot: d.shot || null, evidence: d.evidence || [] })
+      // page-not-ready 且已排了自动加跑：过程性抖动，只落 errors.jsonl，不推进企微异常清单（2026-12-06 用户要求）
+      const silentRetry = (d.anomaly === 'page-not-ready' && !!d.retryAt)
+      if (!silentRetry) out.anomalies.push({ aweme: rec.aweme, kind: d.anomaly, msg: d.reason, hour: hr.hour, shot: d.shot || null, evidence: d.evidence || [] })
       // 异常必须有可回溯材料：截图路径 + 证据链写进 errors.jsonl
       if (!DRY) jl(P.errors, { ts: new Date().toISOString(), account: acct.key, aweme: rec.aweme, kind: d.anomaly, msg: d.reason, shot: d.shot || null, evidence: d.evidence || [] })
     }
@@ -742,7 +808,7 @@ if (has('doctor')) {
   process.exit(0)
 }
 
-const groups = groupByAccount(cfg).filter((g) => !ONLY || g.account.key === ONLY || g.account.aavid === ONLY)
+let groups = groupByAccount(cfg).filter((g) => !ONLY || g.account.key === ONLY || g.account.aavid === ONLY)
 if (!groups.length) { console.error('没有可跑的监控目标（先 node targets.mjs add 或改 targets.json）'); process.exit(2) }
 
 // ---- 单实例锁：开机自启的巡航可能和手动启动的巡航撞车，两个进程同时提交会重复控量 ----
@@ -777,6 +843,12 @@ try { await pageFor(groups[0].account) } catch (e) {
 const extras = []
 try {
   for (let i = 1; i <= MAX_ROUNDS; i++) {
+    // 每轮重读配置：加计划/改阈值后不用重启守夜（sync 会保住 targets.json 里的 ads）
+    try {
+      const fresh = loadTargets()
+      const freshGroups = groupByAccount(fresh).filter((g) => !ONLY || g.account.key === ONLY || g.account.aavid === ONLY)
+      if (freshGroups.length) { cfg = fresh; groups = freshGroups }
+    } catch (e) { log('    重读配置失败（沿用上一份）：' + e.message) }
     const roundStart = Date.now()
     log('=== 第 ' + i + '/' + MAX_ROUNDS + ' 轮 ' + new Date().toLocaleString('zh-CN') + (DRY ? ' [dry-run]' : '') + ' ===')
     const recs = []

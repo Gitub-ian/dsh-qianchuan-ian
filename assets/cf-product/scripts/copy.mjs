@@ -28,7 +28,7 @@ const t0 = Date.now();
 let LAST = 'init';
 const mark = (l, e) => { LAST = l; console.log('[' + ((Date.now() - t0) / 1000).toFixed(1) + 's] ' + l + (e ? ' ' + e : '')); };
 // 看门狗：任何一步卡住都会打印最后一步并退出，避免静默长跑（默认 200s，可用 QC_WATCHDOG 覆盖）
-setTimeout(() => { console.log('[WATCHDOG] 卡在 ' + LAST + '，强制退出'); process.exit(9) }, Number(process.env.QC_WATCHDOG || (process.argv[2] === "all" ? 900000 : 200000)));
+setTimeout(() => { console.log('[WATCHDOG] 卡在 ' + LAST + '，强制退出'); process.exit(9) }, Number(process.env.QC_WATCHDOG || ((process.argv[2] === "all" || process.argv[2] === "materials") ? 900000 : 200000)));
 
 // ---------- 通用自愈：关掉标签页重开 ----------
 // 用户 2026-11-21 确认：大多数异常（「添加视频」弹层跑到视口外、抽屉/搜索卡住）关闭标签页重开就能解决。
@@ -326,7 +326,9 @@ async function cmdConfirm() {
   const outDir = path.join(W, 'qc');
   fs.mkdirSync(outDir, { recursive: true });
   const shot = path.join(outDir, 'confirm-' + planId + '.png');
-  await page.eval('window.scrollTo(0,0)');
+  const scrolled = await page.eval('(() => { const tr=[...document.querySelectorAll("tbody tr")].find(r=>(r.innerText||"").includes(' + JSON.stringify(planId) + ')); if (tr) { tr.scrollIntoView({block:"center"}); return "scrolled" } window.scrollTo(0,0); return "norow" })()');
+  mark("confirm-scroll", String(scrolled));
+  await sleep(1000);
   await page.shot(shot);
   const ts = Date.now(), token = tokenFor(planId, ts, shot);
   fs.mkdirSync(path.dirname(receiptPath(planId)), { recursive: true });

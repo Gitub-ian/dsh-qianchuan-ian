@@ -2,6 +2,7 @@
 // 抓取乘方-推商品计划参数：列表搜 ID -> 唯一命中 -> 详情页 抖音号/素材 -> params.json
 // 用法: node capture.mjs <aavid> <planId> <outJson> [newDateSuffix]
 import fs from 'node:fs';
+import path from 'node:path';
 import { connect, sleep, listPages } from '../../live-control/scripts/cdp-lib.mjs';
 // 复制技能固定连 9223 的独立浏览器实例（与 9222 的巡航实例物理隔离，互不抢标签）。
 process.env.QC_CDP_PORT = process.env.QC_CDP_PORT || '9223';
@@ -227,6 +228,7 @@ const params = {
   origin: { planId, planName, state, awemes: aw.count, chipAwemes: chip, materials: mat.mat },
   note: 'capture.mjs ' + new Date().toISOString()
 };
+try { fs.mkdirSync(path.dirname(outFile), { recursive: true }) } catch (e) { /* 目录已存在或无权限，交给下面写盘时报错 */ }
 fs.writeFileSync(outFile, JSON.stringify(params, null, 1));
 mark('written', outFile);
 console.log('SUMMARY ' + JSON.stringify({ planName, newName, roi: nums, budget, state, awemes: aw.count, chip, productId: params.productId, productName: params.productName, metric: metric, mat: mat.mat }));

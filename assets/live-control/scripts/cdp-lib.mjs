@@ -98,6 +98,7 @@ export async function connect(match = 'jinritemai', { autoDialog = true, id = nu
 
   const pending = new Map()
   const dialogs = []
+  const listeners = new Map()
   let seq = 0
   let alive = true
 
@@ -112,6 +113,8 @@ export async function connect(match = 'jinritemai', { autoDialog = true, id = nu
       else p.res(m.result)
       return
     }
+    const hs = listeners.get(m.method)
+    if (hs) for (const fn of hs) { try { fn(m.params || {}) } catch (e) { /* 事件回调出错不打断连接 */ } }
     if (m.method === 'Page.javascriptDialogOpening') {
       const info = m.params || {}
       dialogs.push({ type: info.type, message: (info.message || '').slice(0, 120), at: Date.now() })
@@ -144,6 +147,11 @@ export async function connect(match = 'jinritemai', { autoDialog = true, id = nu
     id: page.id,
     dialogs,
     send: rawSend,
+    on(method, fn) {
+      if (!listeners.has(method)) listeners.set(method, [])
+      listeners.get(method).push(fn)
+      return () => { const a = listeners.get(method) || []; const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1) }
+    },
     async href(fallback) {
       // 实时 URL。page.url 是连接时快照，导航后仍是旧值（2026-11-20 16:15 误判「刷新后没找到该行」的根因）
       try { const v = await this.eval('location.href', 8000); return v ? String(v) : (fallback || this.url) } catch (e) { return fallback || this.url }
