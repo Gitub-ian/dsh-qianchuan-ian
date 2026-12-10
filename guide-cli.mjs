@@ -218,21 +218,19 @@ async function cmdBuild(args) {
 // 一条命令装完：建目录 + 三张表 + 写全部配置 + 建实例 + 快捷方式 + 同步巡航配置。
 // 用法：node bootstrap.mjs install --file <answers.json>
 // 答案文件：{"product":"cf|live|both","cf":{...},"live":{...}}（cf/live 的键见 guide next --json 的 questions）
-export async function cmdInstall(args) {
-  const file = args.file || args._[2]
-  if (!file) throw new Error('用法：node bootstrap.mjs install --file <answers.json>（一条命令装完，少弹授权）')
-  if (!fs.existsSync(file)) throw new Error('没有这个文件：' + file)
-  const payload = readAnswersFile(file)
-  const hasCf = payload.cf && typeof payload.cf === 'object' && Object.keys(payload.cf).length
-  const hasLive = payload.live && typeof payload.live === 'object' && Object.keys(payload.live).length
-  const product = String(payload.product || payload['产品线'] || '').trim() || (hasCf && hasLive ? 'both' : hasCf ? 'cf' : hasLive ? 'live' : '')
-  if (!product) throw new Error('答案文件里没有产品线：加 "product": "cf|live|both"，或至少给 cf / live 的配置')
+// 一条命令装完的核心（CLI 与网页配置页共用）：自检 → 选产品线 → 整批写配置 → 建实例
+export async function installFromPayload(payload, opts) {
+  const o = opts || {}
+  const bag = payload && typeof payload === 'object' ? payload : {}
+  const hasCf = bag.cf && typeof bag.cf === 'object' && Object.keys(bag.cf).length
+  const hasLive = bag.live && typeof bag.live === 'object' && Object.keys(bag.live).length
+  const product = String(o.product || bag.product || bag['产品线'] || '').trim() || (hasCf && hasLive ? 'both' : hasCf ? 'cf' : hasLive ? 'live' : '')
+  if (!product) throw new Error('没有产品线：给 "product": "cf|live|both"，或至少给 cf / live 的配置')
   let state = readGuide() || ensureGuide()
   state = await envCheck(state)
   state = answerProduct(state, product)
-  console.log('✔ 产品线：' + (state.product === 'both' ? '两条都要（乘方 + 巡航）' : SKILL_TITLE[state.enabled.cf ? 'cf' : 'live']))
-  const applied = applyAnswers(payload)
-  // 没答的可选项用默认值补齐（必需的没答会在这里被下面 pickKinds 之后的检查拦下）
+  const applied = applyAnswers(bag)
+  // 没答的可选项用默认值补齐（必需的没答会在这里被 pickKinds 之后的检查拦下）
   const filled = []
   for (const kind of SKILL_KEYS) {
     if (!state.enabled[kind]) continue
@@ -243,15 +241,28 @@ export async function cmdInstall(args) {
     }
   }
   state = advanceAfterConfig(readGuide() || state)
-  console.log('✔ 配置一次写入 ' + applied.written + ' 项：' + applied.plans.map((p) => p.kind + '.' + p.key).join('、'))
-  if (filled.length) console.log('✔ 没答的项用默认值：' + filled.join('、'))
-  const kinds = pickKinds(args, state)
-  const skipShortcut = args['no-shortcut'] === true || args['no-shortcut'] === 'true'
-  const built = await buildInstances(state, kinds, { skipShortcut })
+  const kinds = Array.isArray(o.kinds) && o.kinds.length ? o.kinds : SKILL_KEYS.filter((k) => (state.enabled || {})[k])
+  const built = await buildInstances(state, kinds, { skipShortcut: o.skipShortcut === true })
+  return { state: built.state, product: state.product, kinds, applied, written: applied.written, filled, created: built.created }
+}
+
+export async function cmdInstall(args) {
+  const file = args.file || args._[2]
+  if (!file) throw new Error('用法：node bootstrap.mjs install --file <answers.json>（一条命令装完，少弹授权）')
+  if (!fs.existsSync(file)) throw new Error('没有这个文件：' + file)
+  const payload = readAnswersFile(file)
+  const kinds = ['cf', 'live'].find((k) => args[k] === true || args[k] === 'true')
+  const out = await installFromPayload(payload, {
+    kinds: kinds ? [kinds] : null,
+    skipShortcut: args['no-shortcut'] === true || args['no-shortcut'] === 'true',
+  })
+  console.log('✔ 产品线：' + (out.state.product === 'both' ? '两条都要（乘方 + 巡航）' : SKILL_TITLE[out.state.enabled.cf ? 'cf' : 'live']))
+  console.log('✔ 配置一次写入 ' + out.written + ' 项：' + out.applied.plans.map((p) => p.kind + '.' + p.key).join('、'))
+  if (out.filled.length) console.log('✔ 没答的项用默认值：' + out.filled.join('、'))
   console.log('')
-  console.log(renderGuide(built.state))
-  if (built.created) console.log('下一步：node bootstrap.mjs guide next --json（扫码登录 → 绑定账户）')
-  return { state: built.state, written: applied.written, created: built.created }
+  console.log(renderGuide(out.state))
+  if (out.created) console.log('下一步：node bootstrap.mjs guide next --json（扫码登录 → 绑定账户）')
+  return { state: out.state, written: out.written, created: out.created }
 }
 
 async function cmdBind(args) {
@@ -362,6 +373,18 @@ async function cmdFinish(args) {
   return { state, synced }
 }
 
+// 网页拖入 xlsx 走这里：同一个并库 + 重建白名单口径
+export function importDataFile(file) {
+  ensureTables()
+  if (!fs.existsSync(file)) throw new Error('没有这个文件：' + file)
+  const got = extractFromXlsx(file)
+  if (!got.rows.length) throw new Error('这个 xlsx 里没找到素材行（表头要有 素材ID / 素材视频名称）')
+  const merged = mergeRows(got.rows)
+  const skill = readSkill('cf')
+  const wl = buildWhitelist({ roi: skill.roiGt, days: skill.recentDays })
+  return { merged, wl }
+}
+
 async function cmdData(args) {
   const file = args._[2]
   if (!file) throw new Error('用法：node bootstrap.mjs guide data <平台导出的 xlsx>')
@@ -400,6 +423,18 @@ function cmdReset(args) {
 
 
 function isJson(args) { return args.json === true || args.json === 'true' }
+
+// 网页表单要能「带着当前值继续改」：这里给可编辑形态（账号一行一个），不是展示形态（用「、」拼一行）
+function rawOf(spec, value) {
+  if (value == null || (Array.isArray(value) && !value.length)) return ''
+  if (spec.type === 'accounts') return value.map((a) => a.name + ' / ' + a.aavid).join('\n')
+  if (spec.type === 'liveAccounts') {
+    return value.map((a) => a.name + ' / ' + a.aavid + ' / ' + (a.placement === 'square' ? '乘方' : '全域') + ' / ' + (a.awemes || []).join(',')).join('\n')
+  }
+  if (spec.type === 'list') return value.join(',')
+  if (spec.type === 'bool') return value === true
+  return String(value)
+}
 
 function optionsOf(spec) {
   if (spec.type === 'enum') return Object.keys(spec.options || {}).map((k) => ({ key: k, label: spec.options[k] }))
@@ -628,7 +663,10 @@ export function buildOverview(state) {
       rows: p.rows.map((r) => ({
         key: r.spec.key,
         label: r.spec.label,
+        type: r.spec.type,
+        ask: r.spec.ask || '',
         value: fieldText(kind, r.spec.key, r.value),
+        raw: rawOf(r.spec, r.value),
         answered: r.answered,
         required: !!r.spec.required,
         default: r.spec.default === undefined ? null : r.spec.default,

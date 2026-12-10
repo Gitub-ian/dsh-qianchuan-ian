@@ -43,6 +43,19 @@ node bootstrap.mjs install --file answers.json
 
 > 单步模式（`guide answer/set/apply/build/bind/check/finish`）仍然保留，只在你需要改单项或排错时用。
 
+## 网页配置页（用户说「给我个页面自己填」时）
+
+```
+node bootstrap.mjs panel              // 拉起服务并打开 http://127.0.0.1:9470/setup
+node bootstrap.mjs panel --no-open    // 只打印地址
+```
+
+页面上六块：① 产品线（点按钮）② 全部参数表单（带当前值/默认值，必填缺了会提示）③ 素材数据库（拖 xlsx 自动并库 + 重建白名单，可下载三张表）④ 「安装」（等价 `install`，日志直接显示）⑤ 实例列表（打开浏览器 / 巡航总开关）⑥ 一键体检。
+
+- 用户要自己点就给他地址；他在页面上改了配置，你下次跑 `guide next --json` / `guide overview --json` 看到的就是新值，**不要再用弹窗问一遍**。
+- 页面只监听 `127.0.0.1`，外部 Origin 一律 403；不要建议用户改端口对外暴露。
+- 沙箱里起不来浏览器时（spawn EPERM），只跑 `panel --no-open` 把地址发给用户，让他自己粘。
+
 ## 循环（排错/改单项时的执行方式）
 
 ```

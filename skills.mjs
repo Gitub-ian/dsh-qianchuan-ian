@@ -111,7 +111,8 @@ export function parseValue(kind, field, raw) {
     return text.split(/[,，;；\n]+/).map((s) => parseAccountLine('cf', s)).filter(Boolean)
   }
   if (spec.type === 'liveAccounts') {
-    return text.split(/[,，;；\n]+/).map((s) => parseAccountLine('live', s)).filter(Boolean)
+    // 巡航一行一个账户：只按换行 / 分号切，逗号留给「抖音号1,抖音号2」
+    return text.split(/[;；\n]+/).map((s) => parseAccountLine('live', s)).filter(Boolean)
   }
   if (spec.type === 'list') {
     const nums = text.split(/[,，\s、]+/).filter(Boolean).map(Number)

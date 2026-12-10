@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>千川 v2 · 配置向导</title>
+<link rel="stylesheet" href="/setup/panel.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>千川 v2 · 配置向导</h1>
+    <p id="meta">正在读取配置…</p>
+  </div>
+  <div class="badges">
+    <span class="badge" id="badge-step">第 0 步</span>
+    <span class="badge" id="badge-runs">总开关 —</span>
+  </div>
+</header>
+
+<main>
+  <p class="tip" id="next-tip">先把下面几块填完，最后点「一键安装」。</p>
+
+  <section class="card" id="card-product">
+    <h2><span class="n">1</span>这次要用哪条产品线？</h2>
+    <p class="sub">可以只选一条，也可以两条都要。选了才会出现对应的参数。</p>
+    <div class="choices">
+      <button class="choice" data-product="cf"><b>乘方 · 推商品</b><span>复制在投计划、按白名单补素材</span></button>
+      <button class="choice" data-product="live"><b>直播巡航</b><span>盯盘、ROI 掉线自动控量</span></button>
+      <button class="choice" data-product="both"><b>两个都要</b><span>乘方 + 巡航各建各的实例</span></button>
+    </div>
+  </section>
+
+  <section class="card" id="card-config">
+    <h2><span class="n">2</span>填参数</h2>
+    <p class="sub">一次填完、一次保存；标「必填」的没填不会被写入。</p>
+    <div id="forms" class="forms"><p class="empty">先在上面选产品线。</p></div>
+    <div class="row-actions">
+      <button class="btn primary" id="btn-save">保存配置</button>
+      <span class="hint" id="save-hint"></span>
+    </div>
+  </section>
+
+  <section class="card" id="card-db">
+    <h2><span class="n">3</span>素材数据库</h2>
+    <p class="sub">把千川导出的素材 xlsx 拖进来（只乘方用得上；表头要有 素材ID / 素材创建时间 / 素材视频名称 / 综合营销ROI / 整体消耗）。</p>
+    <div class="drop" id="drop">
+      <b>拖到这里</b><span>或点一下选文件（.xlsx）</span>
+      <input type="file" id="file" accept=".xlsx" hidden>
+    </div>
+    <p class="hint" id="db-hint"></p>
+    <div class="row-actions">
+      <button class="btn" id="btn-wl">重算白名单</button>
+      <a class="link" id="dl-db" href="/api/file?which=db" download>下载素材数据库模板</a>
+      <a class="link" id="dl-wl" href="/api/file?which=wl" download>下载白名单</a>
+    </div>
+  </section>
+
+  <section class="card" id="card-install">
+    <h2><span class="n">4</span>一键安装</h2>
+    <p class="sub">建数据目录和三张表、把上面填的配置一次写入、按账户/抖音号建好浏览器实例和桌面快捷方式。</p>
+    <div class="row-actions">
+      <button class="btn primary big" id="btn-install">安装（写配置 + 建实例）</button>
+      <span class="hint" id="install-hint"></span>
+    </div>
+    <pre class="out" id="install-out" hidden></pre>
+  </section>
+
+  <section class="card" id="card-instances">
+    <h2><span class="n">5</span>实例与巡航总开关</h2>
+    <p class="sub">每个账户/抖音号一个实例。装完点「打开浏览器」扫码登录，再从地址栏的 aavid= 读到账户 ID。</p>
+    <ul class="instances" id="instances"><li class="empty">还没建实例。</li></ul>
+    <div class="row-actions">
+      <button class="btn" id="btn-run">启动巡航（running）</button>
+      <button class="btn" id="btn-pause">暂停巡航（paused）</button>
+      <span class="hint" id="run-hint"></span>
+    </div>
+  </section>
+
+  <section class="card" id="card-check">
+    <h2><span class="n">6</span>体检</h2>
+    <p class="sub">看三张表、配置、实例、白名单是不是都就绪。</p>
+    <div class="row-actions"><button class="btn" id="btn-check">跑一次体检</button></div>
+    <pre class="out" id="check-out" hidden></pre>
+  </section>
+</main>
+
+<div class="toast" id="toast" hidden></div>
+<script src="/setup/panel.js"></script>
+</body>
+</html>

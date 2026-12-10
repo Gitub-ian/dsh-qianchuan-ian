@@ -60,6 +60,26 @@ node bootstrap.mjs install --file answers.json
 
 > 配置引导没走完（`guide.state.json` 缺失或 step < 5）时，`scripts/copy.mjs` / `scripts/live.mjs` 会直接拒绝并提示 `guide next --json`（调试可加 `--force`）——避免拿真实账户试错。
 
+## 网页配置页（不想对话填表就用这个）
+
+一条命令拉起本地页面：
+
+```bash
+node bootstrap.mjs panel            # 自动拉起服务并打开 http://127.0.0.1:9470/setup
+node bootstrap.mjs panel --no-open  # 只打印地址，自己粘到浏览器
+```
+
+页面上六块，从上到下就是配置流程：
+
+1. **产品线**：乘方 / 巡航 / 两条都要（点按钮，不用记命令）。
+2. **参数**：两条产品线的全部配置项做成表单（账户、素材模式、ROI 门槛、回看天数、盯盘节点、控量预算、通知…），带当前值和默认值；必填缺了会提示。
+3. **素材数据库**：把平台导出的 xlsx 拖进虚线框，自动并库并重建白名单；也能下载「素材数据库 / 白名单 / 素材库」三张表看看。
+4. **安装**：点一次「安装」= 建目录 + 三张表 + 写全部配置 + 建实例 + 出快捷方式（等价于 `install --file answers.json`），执行日志直接显示在页面上。
+5. **实例**：「打开浏览器」拉起对应实例（已在跑就显示端口）；巡航总开关在这直接切 running / paused。
+6. **体检**：一键跑 `guide check`，结果贴出来。
+
+安全：只监听 `127.0.0.1`，只接受本机页面发来的请求（外部 Origin 一律 403），拿不到公网。
+
 ## 三张表（乘方）
 
 都在 `<数据目录>/templates/`，插件自己建、自己维护，**不用问路径**：
@@ -88,6 +108,7 @@ node bootstrap.mjs guide build               # 按清单建实例
 node bootstrap.mjs guide bind <id> --aavid … # 绑定账户
 node bootstrap.mjs guide check / finish      # 体检 / 收工
 node bootstrap.mjs tables [status|init|wl|data <xlsx>]
+node bootstrap.mjs panel [--port 9470] [--no-open]  # 网页配置页
 node bootstrap.mjs launch <id> | daemon [start|stop|status|install] | list
 node scripts/copy.mjs <id> search <计划ID> --aavid <账户ID>
 node scripts/live.mjs <id> hourly
@@ -96,8 +117,8 @@ node scripts/live.mjs <id> runstate paused   # 巡航总开关：running | pause
 
 ## 数据目录
 
-默认 `~/.qianchuan-cruise-v2`（可用 `QCV2_DATA` 覆盖）：
-`settings.json`、`skills/cf.json`、`skills/live.json`、`accounts.json`、`awemes.json`、`instances.json`、`targets.json`、`notify.json`、`templates/`、`profiles/<instances>/`、`locks/`、`logs/`、`align/`。
+默认在当前工作区的 `.qianchuan-cruise-v2`（老机器已有 `~/.qianchuan-cruise-v2` 就沿用；`--data` 或 `QCV2_DATA` 可覆盖）：
+`settings.json`、`skills/cf.json`、`skills/live.json`、`accounts.json`、`awemes.json`、`instances.json`、`targets.json`、`notify.json`、`run-state.json`、`templates/`、`profiles/<instances>/`、`locks/`、`logs/`、`align/`、`imports/`（网页配置页拖进来的原始 xlsx）。
 
 ## 巡航总开关
 

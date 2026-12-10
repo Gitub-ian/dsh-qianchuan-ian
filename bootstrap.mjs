@@ -498,6 +498,13 @@ export async function serveDaemon(opts) {
       }
       return send(200, { ok: true, results })
     }
+    try {
+      const { handleWeb } = await import('./web.mjs')
+      if (await handleWeb(req, res, { launchOne, settings: settingsSafe })) return
+    } catch (err) {
+      try { send(500, { ok: false, error: 'web: ' + err.message }) } catch (e) {}
+      return
+    }
     send(404, { ok: false, error: 'not-found' })
   })
 
@@ -559,6 +566,9 @@ function usage() {
       '  node bootstrap.mjs tables status|init          素材库 / 素材数据库 / 白名单',
       '  node bootstrap.mjs tables data <xlsx>          导入素材数据（按素材ID去重）',
       '  node bootstrap.mjs tables wl                   重建白名单',
+      '',
+      '网页配置页（推荐给新用户：表单填完点一次「安装」）：',
+      '  node bootstrap.mjs panel [--port 9470] [--no-open]   拉起服务并打开 http://127.0.0.1:9470/setup',
       '',
       '直接建实例（跳过引导，调试用，需 --force）：',
       '  node bootstrap.mjs --cf A,B --live 示例小美,示例阿强 --force',
@@ -768,6 +778,24 @@ async function cmdLaunch(args) {
   }
 }
 
+// 网页配置页：确保拉起服务在跑，然后用默认浏览器打开 /setup
+async function cmdPanel(args) {
+  const port = Number(args.port || LAUNCHER_DEFAULT_PORT)
+  let st = await daemonStatus()
+  if (!st.running) {
+    const r = await startDaemon({ port })
+    if (!r.ok) throw new Error(r.error || '拉起服务没起来')
+    st = await daemonStatus()
+  }
+  const { openPanel, panelUrl } = await import('./web.mjs')
+  const realPort = st.port || port
+  const url = args['no-open'] ? panelUrl(realPort) : openPanel(realPort)
+  console.log('配置页：' + url)
+  if (args['no-open']) console.log('（--no-open：没帮你开浏览器，自己粘到地址栏）')
+  else console.log('（改完点「安装」；以后加账号、改门槛、开关巡航都在这页）')
+  return { url, port: realPort, opened: !args['no-open'] }
+}
+
 async function cmdDaemon(args) {
   const action = args._[1] || 'status'
   if (action === 'start') {
@@ -839,6 +867,7 @@ async function main() {
   if (cmd === 'launch') return cmdLaunch(args)
   if (cmd === 'serve') return serveDaemon(args)
   if (cmd === 'daemon') return cmdDaemon(args)
+  if (cmd === 'panel') return cmdPanel(args)
   if (cmd === 'install') {
     const { cmdInstall } = await import('./guide-cli.mjs')
     return cmdInstall(args)

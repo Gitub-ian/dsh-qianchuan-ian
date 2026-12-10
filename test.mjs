@@ -303,6 +303,66 @@ await t('上游补丁已并入：新模块在位、无冲突残留、package.ups
   assert.deepEqual(bad.map((f) => path.relative(ROOT, f)), [])
 })
 
+await t('巡航账户一行一个：逗号留给抖音号，不当成两个账户', () => {
+  const one = parseValue('live', 'accounts', '示例账户/1000000000000001/全域/示例小美,示例阿强')
+  assert.equal(one.length, 1)
+  assert.deepEqual(one[0].awemes, ['示例小美', '示例阿强'])
+  const two = parseValue('live', 'accounts', '示例账户/1000000000000001/乘方/示例小美\n示例账户/1000000000000001/全域/示例阿强')
+  assert.equal(two.length, 2)
+  assert.equal(two[0].placement, 'square')
+  assert.equal(two[1].placement, 'uniprom')
+})
+
+await t('网页配置页：静态页 / 状态 / 开关 / 导入素材库', async () => {
+  const http = await import('node:http')
+  const { handleWeb } = await import('./web.mjs')
+  assert.equal(typeof handleWeb, 'function')
+  const srv = http.createServer(async (req, res) => {
+    try { if (!(await handleWeb(req, res, {}))) { res.writeHead(404); res.end('no') } } catch (err) { res.writeHead(500); res.end('err') }
+  })
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r))
+  const base = 'http://127.0.0.1:' + srv.address().port
+  const post = async (p, body) => {
+    const res = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    return { status: res.status, data: await res.json() }
+  }
+  try {
+    const html = await fetch(base + '/setup')
+    assert.equal(html.status, 200)
+    const text = await html.text()
+    assert.match(text, /千川 v2/)
+    const js = await fetch(base + '/setup/panel.js')
+    assert.equal(js.status, 200)
+    const st = await (await fetch(base + '/api/state')).json()
+    assert.equal(st.ok, true)
+    assert.equal(st.step, G.readGuide().step)
+    assert.equal(st.instances.length, readRegistry().items.length)
+    assert.equal(st.overview.skills.length >= 2, true)
+    const rs = await post('/api/runstate', { mode: 'running' })
+    assert.equal(rs.data.mode, 'running')
+    const rsm = await import('./assets/live-control/scripts/runstate.mjs')
+    assert.equal(rsm.readState(dataPaths().data).mode, 'running')
+    const bad = await post('/api/runstate', { mode: '瞎写' })
+    assert.equal(bad.status, 500)
+    const evil = await fetch(base + '/api/check', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://evil.example' }, body: '{}' })
+    assert.equal(evil.status, 403)
+    // 拖入 xlsx：octet-stream + name 查询参数
+    const { writeXlsx } = await import('./assets/cf-product/scripts/xlsx.mjs')
+    const fixture = path.join(WORK, 'import-fixture.xlsx')
+    writeXlsx(fixture, [{ name: 'Sheet1', rows: [['素材ID', '素材创建时间', '素材视频名称', '综合营销ROI', '整体消耗'], ['777001', '2026-12-01 10:00:00', '导入测试视频', '3.2', '88']], header: true }])
+    const imp = await fetch(base + '/api/import?name=' + encodeURIComponent('导入 测试.xlsx'), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: fs.readFileSync(fixture) })
+    const impData = await imp.json()
+    assert.equal(imp.status, 200, JSON.stringify(impData))
+    assert.equal(impData.ok, true)
+    assert.equal(impData.merged.total >= 1, true)
+    assert.equal(fs.existsSync(impData.file), true)
+    const db = readDatabase()
+    assert.equal(db.rows.some((r) => String(Array.isArray(r) ? r[0] : r.id || r['素材ID']) === '777001'), true)
+  } finally {
+    await new Promise((r) => srv.close(r))
+  }
+})
+
 const failed = results.filter((r) => !r.ok)
 console.log('')
 console.log('通过 ' + (results.length - failed.length) + ' · 失败 ' + failed.length)
