@@ -4,12 +4,13 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const WORK = fs.mkdtempSync(path.join(process.env.TEMP || os.tmpdir(), 'qcv2-test-'))
 process.env.QCV2_DATA = WORK
 
 const { SKILL_KEYS, FIELDS, isAccountId, parseAccountLine, parseValue, readSkill, writeSkill, answer, progress, sheetText, fieldText } = await import('./skills.mjs')
-const { ensureTables, tablePaths, mergeRows, readDatabase, extractFromXlsx, buildWhitelist, libStatus } = await import('./tables.mjs')
+const { ensureTables, tablePaths, mergeRows, readDatabase, extractFromXlsx, buildWhitelist, libStatus, migrateDatabase } = await import('./tables.mjs')
 const { cfEnv, buildTargets, syncAll, parseNotify } = await import('./bridge.mjs')
 const { ensureDirs, dataPaths, addInstance, readRegistry, saveRegistry, readJson, acquireLock, releaseLock, lockState } = await import('./instances.mjs')
 const instances = await import('./instances.mjs')
@@ -101,13 +102,13 @@ await t('三张表建模板（素材库/素材数据库/白名单）', () => {
 
 await t('素材数据并库：按素材ID去重', () => {
   const first = mergeRows([
-    { 素材ID: '1001', 素材创建时间: '2026-12-01', 素材视频名称: 'A 视频', 综合营销ROI: 2.8 },
+    { 素材ID: '1001', 素材创建时间: '2026-12-01 10:00:00', 素材视频名称: 'A 视频', 综合营销ROI: 2.8 },
     { 素材ID: '1002', 素材创建时间: '2026-11-20', 素材视频名称: 'B 视频', 综合营销ROI: 1.2 },
   ])
   assert.equal(first.added, 2)
   const again = mergeRows([
-    { 素材ID: '1001', 素材创建时间: '2026-12-01', 素材视频名称: 'A 视频', 综合营销ROI: 3.1 },
-    { 素材ID: '1003', 素材创建时间: '2026-12-02', 素材视频名称: 'C 视频', 综合营销ROI: 2.2 },
+    { 素材ID: '1001', 素材创建时间: '2026-12-01 10:00:00', 素材视频名称: 'A 视频', 综合营销ROI: 3.1 },
+    { 素材ID: '1003', 素材创建时间: '2026-12-02 10:00:00', 素材视频名称: 'C 视频', 综合营销ROI: 2.2 },
   ])
   assert.equal(again.added, 1)
   assert.equal(again.updated, 1)
@@ -252,6 +253,54 @@ await t('install 一条命令装完：写配置 + 建实例 + 三张表', async 
   assert.equal(st.step, 4)
   assert.equal(readRegistry().items.filter((it) => it.kind === 'cf').length >= 1, true)
   assert.equal(fs.existsSync(tablePaths().db), true)
+})
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url))
+
+await t('旧素材数据库迁移：4 列模板自动补「整体消耗」', async () => {
+  const { writeXlsx, readXlsx } = await import('./assets/cf-product/scripts/xlsx.mjs')
+  const t = tablePaths()
+  fs.rmSync(t.db, { force: true })
+  writeXlsx(t.db, [{ name: 'Sheet1', rows: [['素材ID', '素材创建时间', '素材视频名称', '综合营销ROI'], ['9001', '2026-12-01 10:00:00', '老表视频', '1.8']], header: true }])
+  const migrated = migrateDatabase()
+  assert.equal(migrated, true)
+  const sh = readXlsx(t.db)[0]
+  assert.equal(sh.rows[0].indexOf('整体消耗') >= 0, true)
+  assert.equal(String(sh.rows[1][0]), '9001')
+  assert.equal(migrateDatabase(), false, '已迁移过不应重复改')
+})
+
+await t('巡航总开关：runstate 模块读写 + live.mjs 命令接线', async () => {
+  const rs = await import('./assets/live-control/scripts/runstate.mjs')
+  const home = dataPaths().data
+  rs.writeState(home, 'paused', { by: 'test' })
+  assert.equal(JSON.parse(fs.readFileSync(rs.statePath(home), 'utf8')).mode, 'paused')
+  assert.equal(rs.readState(home).mode, 'paused')
+  assert.equal(rs.isRunning(home), false)
+  rs.writeState(home, 'running', { by: 'test' })
+  assert.equal(rs.isRunning(home), true)
+  rs.writeState(home, 'scheduled')
+  assert.equal(rs.readState(home).mode, 'scheduled')
+  // 没有文件时按暂停处理（这是上游的口径，也是 live.mjs 要补 running 的原因）
+  const empty = path.join(WORK, 'no-state')
+  fs.mkdirSync(empty, { recursive: true })
+  assert.equal(rs.readState(empty).mode, 'paused')
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'live.mjs'), 'utf8')
+  assert.match(src, /cmd === 'runstate'/)
+  assert.match(src, /rs\.MODES\[mode\]/)
+  assert.match(src, /rs\.statePath\(process\.env\.QC_HOME\)/)
+})
+
+await t('上游补丁已并入：新模块在位、无冲突残留、package.upstream 记账', async () => {
+  const pkgj = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+  assert.equal(pkgj.upstream.package, 'dsh-qianchuan-toolkit')
+  assert.match(pkgj.upstream.version, /^1\.1\./)
+  for (const f of ['assets/live-control/scripts/runstate.mjs', 'assets/cf-product/scripts/selrule.mjs', 'docs/skill-patches.md']) {
+    assert.equal(fs.existsSync(path.join(ROOT, f)), true, '缺 ' + f)
+  }
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)])
+  const bad = walk(path.join(ROOT, 'assets')).filter((f) => /\.(md|mjs|json)$/.test(f) && /^(<<<<<<<|=======|>>>>>>>)/m.test(fs.readFileSync(f, 'utf8')))
+  assert.deepEqual(bad.map((f) => path.relative(ROOT, f)), [])
 })
 
 const failed = results.filter((r) => !r.ok)

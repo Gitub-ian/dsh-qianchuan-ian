@@ -512,8 +512,8 @@ export function buildNext(state) {
     return Object.assign(base, {
       step: 5, stepTitle: stepTitle(5), action: 'data', optional: true,
       prompt: all
-        ? '素材数据库还是空的。现在可以发平台导出的素材 xlsx（素材ID / 素材创建时间 / 素材视频名称 / 综合营销ROI），也能先跳过——以后随时 guide data 补。'
-        : '乘方按白名单加素材，素材数据库还是空的：让用户把平台导出的素材 xlsx 发过来（素材ID / 素材创建时间 / 素材视频名称 / 综合营销ROI）；没有就选「先全选素材」。',
+        ? '素材数据库还是空的。现在可以发平台导出的素材 xlsx（素材ID / 素材创建时间 / 素材视频名称 / 综合营销ROI / 整体消耗），也能先跳过——以后随时 guide data 补。'
+        : '乘方按白名单加素材，素材数据库还是空的：让用户把平台导出的素材 xlsx 发过来（素材ID / 素材创建时间 / 素材视频名称 / 综合营销ROI / 整体消耗）；没有就选「先全选素材」。',
       file: tablePaths().db,
       skipCommand: 'node bootstrap.mjs guide skip data',
       command: 'node bootstrap.mjs guide data <用户发的 xlsx 路径>',

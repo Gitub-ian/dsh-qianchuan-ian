@@ -64,7 +64,7 @@ node bootstrap.mjs install --file answers.json
 
 都在 `<数据目录>/templates/`，插件自己建、自己维护，**不用问路径**：
 
-- `素材数据库.xlsx`：平台导出的素材表现（素材ID / 创建时间 / 视频名称 / 综合营销ROI）。用户把数据发给 agent，`node bootstrap.mjs guide data <文件>` 按素材ID去重并进去。
+- `素材数据库.xlsx`：平台导出的素材表现（素材ID / 创建时间 / 视频名称 / 综合营销ROI / 整体消耗）。用户把数据发给 agent，`node bootstrap.mjs guide data <文件>` 按素材ID去重并进去。
 - `白名单.xlsx`：由素材数据库按「ROI > 门槛、近 N 天」自动生成；同名的 JSON 给脚本吃，xlsx 给人看。
 - `素材库.xlsx`：在投计划当前挂着哪些素材的快照（脚本跑复制时自动更新）。
 
@@ -91,12 +91,28 @@ node bootstrap.mjs tables [status|init|wl|data <xlsx>]
 node bootstrap.mjs launch <id> | daemon [start|stop|status|install] | list
 node scripts/copy.mjs <id> search <计划ID> --aavid <账户ID>
 node scripts/live.mjs <id> hourly
+node scripts/live.mjs <id> runstate paused   # 巡航总开关：running | paused | scheduled
 ```
 
 ## 数据目录
 
 默认 `~/.qianchuan-cruise-v2`（可用 `QCV2_DATA` 覆盖）：
 `settings.json`、`skills/cf.json`、`skills/live.json`、`accounts.json`、`awemes.json`、`instances.json`、`targets.json`、`notify.json`、`templates/`、`profiles/<instances>/`、`locks/`、`logs/`、`align/`。
+
+## 巡航总开关
+
+巡航以数据目录里的 `run-state.json` 为唯一权威（`running` / `paused` / `scheduled`）：看门狗、守夜、盯盘、通知、定时器启动或每轮都先读它，非 `running` 一律静默退出。
+
+```
+node scripts/live.mjs <id> runstate paused     # 暂停：先写开关再收进程（不要只杀进程，看门狗会反复拉起）
+node scripts/live.mjs <id> runstate running    # 恢复
+node scripts/live.mjs <id> runstate scheduled  # 只留定时器，到点自动转 running
+node scripts/live.mjs <id> runstate            # 只看当前状态
+```
+
+## 上游技能同步
+
+`assets/cf-product`、`assets/live-control` 是 [dsh-qianchuan-toolkit](https://github.com/Gitub-ian/dsh-qianchuan-toolkit) 技能的打包副本（当前基线 **1.1.19**），按补丁方式升级；本插件自己的技能改动记在 [`docs/skill-patches.md`](docs/skill-patches.md)。外壳层（`bootstrap.mjs`、`guide*`、三表、`bridge`、`instances`、`scripts/{copy,live}`、`assets/setup`）不随上游变化。
 
 ## 铁律
 

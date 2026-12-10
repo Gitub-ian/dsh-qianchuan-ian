@@ -12,7 +12,8 @@ import { readXlsx, writeXlsx } from './assets/cf-product/scripts/xlsx.mjs'
 import { build as buildWhitelistJson } from './assets/cf-product/scripts/whitelist.mjs'
 import { readSkill } from './skills.mjs'
 
-export const DB_HEADER = ['素材ID', '素材创建时间', '素材视频名称', '综合营销ROI']
+// 整体消耗 是上游 1.1.16 起的黑名单判据（>200 且 ROI<1.4 / >80 且 ROI=0），白名单脚本会读，缺列会直接报错。
+export const DB_HEADER = ['素材ID', '素材创建时间', '素材视频名称', '综合营销ROI', '整体消耗']
 export const WL_HEADER = ['素材视频名称', '素材ID', '综合营销ROI', '素材创建时间', '同标题素材数']
 export const LIB_HEADER = ['计划ID', '计划名称', '抖音号', '素材ID', '素材标题', '发布时间', '是否已选', '同步时间']
 
@@ -39,15 +40,47 @@ export function whitelistJsonFile(dir) {
   return path.join(base, 'whitelist-' + dateStamp() + '.json')
 }
 
+// 老版本（0.1.6 及以前）建的素材数据库只有 4 列，上游 1.1.16 起白名单脚本强制要「整体消耗」。
+// 升级后第一次 ensureTables 时把这一列补上（原数据不动），否则一算白名单就报「表头缺列」。
+export function migrateDatabase() {
+  const t = tablePaths()
+  if (!fs.existsSync(t.db)) return false
+  let sheets = []
+  try { sheets = readXlsx(t.db) } catch (err) { return false }
+  const sh = sheets.find((x) => x.name === 'Sheet1') || sheets[0]
+  if (!sh || !sh.rows || !sh.rows.length) return false
+  const hdr = (sh.rows[0] || []).map((x) => String(x == null ? '' : x).trim())
+  if (!hdr.length || hdr.indexOf('整体消耗') >= 0) return false
+  const rows = sheets.map((x) => ({ name: x.name, rows: x.rows }))
+  const idx = rows.indexOf(rows.find((x) => x.name === sh.name))
+  const target = rows[idx]
+  target.rows = target.rows.map((r, i) => (i === 0 ? r.concat(['整体消耗']) : r.concat([''])))
+  for (let i = 1; i < target.rows.length; i++) {
+    const r = target.rows[i]
+    // 旧模板有时多出空列，把「整体消耗」放在表头实际长度处；这里保证每行长度与表头一致
+    while (r.length < target.rows[0].length) r.push('')
+  }
+  writeXlsx(t.db, [{
+    name: target.name,
+    rows: target.rows,
+    header: true,
+    freeze: true,
+    filter: true,
+    widths: [22, 20, 52, 16, 14],
+  }].concat(rows.slice(idx + 1).map((x) => ({ name: x.name, rows: x.rows }))))
+  return true
+}
+
 export function ensureTables() {
   ensureDirs()
   const t = tablePaths()
   fs.mkdirSync(t.dir, { recursive: true })
+  try { migrateDatabase() } catch (err) { /* 迁移失败不挡流程，白名单会报缺列 */ }
   const made = []
   if (!fs.existsSync(t.db)) {
     writeXlsx(t.db, [
-      { name: 'Sheet1', rows: [DB_HEADER], header: true, freeze: true, filter: true, widths: [22, 20, 52, 16] },
-      { name: '说明', rows: [['怎么用'], ['1) 把平台导出的素材数据粘到 Sheet1 下面，表头保持：素材ID / 素材创建时间 / 素材视频名称 / 综合营销ROI'], ['2) 也可以直接把 xlsx 甩给 agent，它会按素材ID去重并进来'], ['3) 综合营销ROI 用「1小时净成交」口径；白名单只留 ROI 大于门槛的素材']], header: true, widths: [100] },
+      { name: 'Sheet1', rows: [DB_HEADER], header: true, freeze: true, filter: true, widths: [22, 20, 52, 16, 14] },
+      { name: '说明', rows: [['怎么用'], ['1) 把平台导出的素材数据粘到 Sheet1 下面，表头保持：素材ID / 素材创建时间 / 素材视频名称 / 综合营销ROI / 整体消耗'], ['2) 也可以直接把 xlsx 甩给 agent，它会按素材ID去重并进来'], ['3) 综合营销ROI 用「1小时净成交」口径；白名单只留 ROI 大于门槛的素材'], ['4) 整体消耗 用来判黑名单（>200 且 ROI<1.4，或 >80 且 ROI=0 永不勾选），没有就留空']], header: true, widths: [100] },
     ])
     made.push(t.db)
   }
@@ -71,12 +104,15 @@ export function readDatabase() {
   const sh = sheets.find((s) => s.name === 'Sheet1') || sheets[0]
   if (!sh || !sh.rows || !sh.rows.length) return { header: DB_HEADER.slice(), rows: [] }
   const header = sh.rows[0].map((x) => String(x == null ? '' : x).trim())
+  const idx = (name, fallback) => { const i = header.indexOf(name); return i >= 0 ? i : fallback }
+  const iCt = idx('素材创建时间', 1), iName = idx('素材视频名称', 2), iRoi = idx('综合营销ROI', 3), iCost = idx('整体消耗', -1)
+  const cell = (r, i) => (i >= 0 && r[i] != null ? String(r[i]).trim() : '')
   const rows = []
   for (let i = 1; i < sh.rows.length; i++) {
     const r = sh.rows[i] || []
     const mid = String(r[0] == null ? '' : r[0]).trim()
     if (!mid) continue
-    rows.push([mid, String(r[1] == null ? '' : r[1]).trim(), String(r[2] == null ? '' : r[2]).trim(), String(r[3] == null ? '' : r[3]).trim()])
+    rows.push([mid, cell(r, iCt), cell(r, iName), cell(r, iRoi), cell(r, iCost)])
   }
   return { header, rows }
 }
@@ -94,22 +130,23 @@ export function mergeRows(incoming) {
       src['素材创建时间'] != null ? src['素材创建时间'] : src.ct,
       src['素材视频名称'] != null ? src['素材视频名称'] : (src.title != null ? src.title : src.name),
       src['综合营销ROI'] != null ? src['综合营销ROI'] : (src.roi != null ? src.roi : src.ROI),
+      src['整体消耗'] != null ? src['整体消耗'] : (src.cost != null ? src.cost : src['消耗']),
     ]
-    const row = [String(raw[0] == null ? '' : raw[0]).trim(), String(raw[1] == null ? '' : raw[1]).trim(), String(raw[2] == null ? '' : raw[2]).trim(), String(raw[3] == null ? '' : raw[3]).trim()]
+    const row = [0, 1, 2, 3, 4].map((i) => String(raw[i] == null ? '' : raw[i]).trim())
     if (!row[0]) continue
     const old = map.get(row[0])
     if (!old) { map.set(row[0], row); added++ }
     else {
       const next = old.slice()
-      for (let i = 1; i < 4; i++) if (row[i]) next[i] = row[i]
+      for (let i = 1; i < 5; i++) if (row[i]) next[i] = row[i]
       if (next.join('|') !== old.join('|')) { map.set(row[0], next); updated++ }
     }
   }
   const all = Array.from(map.values())
   const t = tablePaths()
   writeXlsx(t.db, [
-    { name: 'Sheet1', rows: [DB_HEADER].concat(all), header: true, freeze: true, filter: true, widths: [22, 20, 52, 16] },
-    { name: '说明', rows: [['怎么用'], ['1) 表头：素材ID / 素材创建时间 / 素材视频名称 / 综合营销ROI'], ['2) 直接给 agent 数据，它会按素材ID去重并进来'], ['3) 综合营销ROI 用「1小时净成交」口径']], header: true, widths: [100] },
+    { name: 'Sheet1', rows: [DB_HEADER].concat(all), header: true, freeze: true, filter: true, widths: [22, 20, 52, 16, 14] },
+    { name: '说明', rows: [['怎么用'], ['1) 表头：素材ID / 素材创建时间 / 素材视频名称 / 综合营销ROI / 整体消耗'], ['2) 直接给 agent 数据，它会按素材ID去重并进来'], ['3) 综合营销ROI 用「1小时净成交」口径'], ['4) 整体消耗 用来判黑名单（>200 且 ROI<1.4，或 >80 且 ROI=0 永不勾选）']], header: true, widths: [100] },
   ])
   return { added, updated, total: all.length, file: t.db }
 }
@@ -133,11 +170,12 @@ export function extractFromXlsx(file) {
     const iName = hdr.indexOf('素材视频名称')
     let iRoi = hdr.indexOf('综合营销ROI')
     if (iRoi < 0) iRoi = hdr.findIndex((h) => h.indexOf('ROI') >= 0)
+    const iCost = hdr.indexOf('整体消耗')
     for (let i = hi + 1; i < rows.length; i++) {
       const r = rows[i] || []
       const mid = String(r[iMid] == null ? '' : r[iMid]).trim()
       if (!mid) continue
-      out.push([mid, iCt >= 0 ? String(r[iCt] == null ? '' : r[iCt]).trim() : '', iName >= 0 ? String(r[iName] == null ? '' : r[iName]).trim() : '', iRoi >= 0 ? String(r[iRoi] == null ? '' : r[iRoi]).trim() : ''])
+      out.push([mid, iCt >= 0 ? String(r[iCt] == null ? '' : r[iCt]).trim() : '', iName >= 0 ? String(r[iName] == null ? '' : r[iName]).trim() : '', iRoi >= 0 ? String(r[iRoi] == null ? '' : r[iRoi]).trim() : '', iCost >= 0 ? String(r[iCost] == null ? '' : r[iCost]).trim() : ''])
     }
     used = sh.name
     break
@@ -155,7 +193,7 @@ export function buildWhitelist(opts) {
   const db = readDatabase()
   if (!db.rows.length) return { ok: false, reason: '素材数据库里还没有数据（templates/素材数据库.xlsx 只有表头）', roiGt, days }
   let out = null
-  try { out = buildWhitelistJson(t.db, { roi: roiGt, days }) } catch (err) { return { ok: false, reason: err.message, roiGt, days } }
+  try { out = buildWhitelistJson(t.db, { roi: roiGt, days }) } catch (err) { return { ok: false, reason: err.message + (/整体消耗/.test(err.message) ? '（把 素材数据库.xlsx 的表头补一列「整体消耗」，旧模板会在 guide 自检时自动补）' : ''), roiGt, days } }
   fs.mkdirSync(t.align, { recursive: true })
   const jsonFile = whitelistJsonFile(t.align)
   writeJson(jsonFile, out)

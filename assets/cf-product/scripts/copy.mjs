@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { pickAllOnTarget } from './pick-all.mjs';
+import { loadRule } from './selrule.mjs';
 import { saveMatlib } from './matlib.mjs';
 import { connect, sleep, listPages, browserSend } from '../../live-control/scripts/cdp-lib.mjs';
 // 复制技能固定连 9223 的独立浏览器实例（与 9222 的巡航实例物理隔离，互不抢标签）。
@@ -14,7 +15,6 @@ process.env.QC_CDP_PORT = process.env.QC_CDP_PORT || '9223';
 // 确认单/截图落盘根目录：默认当前工作目录（可移植），需要固定位置时用 QC_WORKDIR 指定。
 // confirm 与 delete 必须在同一个 QC_WORKDIR 下运行，否则找不到确认单。
 const W = process.env.QC_WORKDIR || process.cwd();
-
 // ---------- 删除前确认单（硬闸门）----------
 // 规则（用户 2026-11-20 定）：删除前必须把「搜索该计划 ID 后的单条计划截图」原文发给用户并等其确认；
 // 只读图不算发图。confirm 子命令负责产出截图 + 确认单；delete 没有有效确认单一律拒绝。
@@ -132,43 +132,71 @@ async function rowState(page, planId, opts) {
   const pid = JSON.stringify(String(planId));
   return await page.eval('(() => { const c=(s)=>(s||"").replace(/\\s+/g," ").trim(); const inp=' + PLAN_SEARCH + '; const trs=[...document.querySelectorAll("tbody tr")].filter(r=>c(r.innerText).indexOf("ID：")>=0); const loose=' + (loose?'true':'false') + '; if(!loose && !inp) return "noinput"; if(!loose && c(inp.value)!==' + pid + ') return "input:"+c(inp.value).slice(0,40); if(trs.length!==1) return "rows:"+trs.length; return c(trs[0].innerText).indexOf(' + pid + ')>=0 ? "ok" : "other-row" })()')
 }
-// 用户 2026-12-04 定：新计划只按「计划名称」搜一次；1 条直接用，多条精确匹配后取最新一条并截图留证
+// 用户 2026-12-08 定（替换 12-04 的「多条取最新一条」）：新计划只按「计划名称」搜；
+// 逐字比对名字，只认一字不差的那一条；对不上就重搜（最多 3 次），仍对不上就停手报错，绝不拿第一条凑数。
+const normPlanName = (s) => String(s || '')
+  .replace(/[\u3000\u00a0]/g, ' ')
+  .replace(/（/g, '(').replace(/）/g, ')')
+  .replace(/\s+/g, ' ')
+  .trim();
+const rowPlanName = (t) => {
+  const s = String(t || '');
+  const i = s.search(/ID[:：]/);
+  return normPlanName(i >= 0 ? s.slice(0, i) : s);
+};
 async function openRowByName(page, name) {
-  const want = String(name || '').trim();
+  const want = normPlanName(name);
   if (!want) throw new Error('openRowByName: 计划名为空');
   const readRows = '(() => { const c=(s)=>(s||"").replace(/\\s+/g," ").trim(); return [...document.querySelectorAll("tbody tr")].map(r=>c(r.innerText)).filter(t=>t.indexOf("ID：")>=0) })()';
+  const parse = (rows) => (Array.isArray(rows) ? rows : []).map((t) => {
+    const text = String(t);
+    const m = text.match(/ID[:：]\s*(\d{10,})/);
+    return { text, id: m ? m[1] : '', name: rowPlanName(text) };
+  }).filter((x) => x.id);
   const searchOnce = async () => {
     await sweepBubbles(page, 'search-name');
     await focusAndType(page, PLAN_SEARCH, want);
     await sleep(700);
     await pressEnter(page);
-    for (let i = 0; i < 14; i++) {
+    let last = [];
+    for (let i = 0; i < 16; i++) {
       await sleep(700);
-      const rows = await page.eval(readRows);
-      if (Array.isArray(rows) && rows.length) return rows.map(String);
+      const rows = (await page.eval(readRows).catch(() => [])) || [];
+      last = rows.map(String);
+      if (parse(last).some((x) => x.name === want)) return last;
     }
-    return [];
+    return last;
   };
-  let rows = await searchOnce();
-  if (!rows.length) {
-    mark('search-reload', 'name');
-    try { await page.eval('location.reload()') } catch (e) {}
-    await sleep(6000);
-    try { await page.eval(INJECT) } catch (e) {}
-    await sleep(1200);
+  let rows = [], exact = [];
+  for (let round = 1; round <= 3; round++) {
     rows = await searchOnce();
+    const cands = parse(rows);
+    exact = cands.filter((x) => x.name === want);
+    mark('name-match', JSON.stringify({ round, rows: cands.length, exact: exact.length, want: want.slice(0, 40) }));
+    if (exact.length === 1) {
+      mark('name-exact', 'round=' + round + ' rows=' + cands.length + ' picked=' + exact[0].id);
+      return { id: exact[0].id, text: exact[0].text, cands: cands.length };
+    }
+    if (exact.length > 1) {
+      const shot = path.join(W, 'qc', 'newplan-multi-' + Date.now() + '.png');
+      try { await page.eval('window.scrollTo(0,0)'); await page.shot(shot); mark('new-plan-multi-shot', shot) } catch (e) { mark('new-plan-multi-shot', 'err ' + String(e.message).slice(0, 40)) }
+      throw new Error('按计划名匹配到 ' + exact.length + ' 条完全同名的计划（本该唯一），已截图留证，停止处理（name=' + want + '）');
+    }
+    if (round < 3) {
+      if (round === 2) {
+        mark('search-reload', 'name-miss');
+        try { await page.eval('location.reload()') } catch (e) {}
+        await sleep(4500);
+        try { await page.eval(INJECT) } catch (e) {}
+        await sleep(1000);
+      } else {
+        await sleep(2000);
+      }
+    }
   }
-  const cands = rows.map((t) => { const m = String(t).match(/ID[:：]\s*(\d{10,})/); return { text: t, id: m ? m[1] : '' } }).filter((x) => x.id);
-  const exact = cands.filter((x) => x.text.split('ID：')[0].trim() === want || x.text.indexOf(want) === 0);
-  const picked = exact.length ? exact : cands;
-  if (!picked.length) throw new Error('按计划名搜不到任何行（name=' + want + '）');
-  if (picked.length > 1) {
-    const shot = path.join(W, 'qc', 'newplan-multi-' + Date.now() + '.png');
-    try { await page.eval('window.scrollTo(0,0)'); await page.shot(shot); mark('new-plan-multi-shot', shot) } catch (e) { mark('new-plan-multi-shot', 'err ' + String(e.message).slice(0, 40)) }
-  }
-  const chosen = picked[0];
-  mark('new-plan-pick', JSON.stringify({ name: want, cands: picked.length, picked: chosen.id, why: picked.length > 1 ? 'newest' : 'unique' }));
-  return { id: chosen.id, text: chosen.text, cands: picked.length };
+  const missShot = path.join(W, 'qc', 'newplan-miss-' + Date.now() + '.png');
+  try { await page.eval('window.scrollTo(0,0)'); await page.shot(missShot); mark('new-plan-miss-shot', missShot) } catch (e) { mark('new-plan-miss-shot', 'err ' + String(e.message).slice(0, 40)) }
+  throw new Error('按计划名没找到一字不差的行（3 次重搜后放弃，name=' + want + '），已截图留证，未做任何改动');
 }
 const PLAN_SEARCH = '[...document.querySelectorAll("input")].find(x => /回车搜索|计划名称|计划ID|计划 ID/.test(x.placeholder||""))';
 const PRODUCT_SEARCH = '[...document.querySelectorAll("input")].find(x => (x.placeholder||"").includes("商品名称"))';
@@ -243,6 +271,15 @@ async function cmdDelete() {
   const aavid = process.argv[3], planId = process.argv[4], token = process.argv[5];
   if (!planId) throw new Error('用法: copy.mjs delete <aavid> <planId> <确认单TOKEN>（TOKEN 是第 5 个位置参数，不要写成 --token=xxx）');
   const batch = process.argv.includes('--batch') || process.env.QC_BATCH === '1';
+  // 1.1.13（用户 2026-12-09 定）：批量只在用户亲口打出「批量复制」后放行（先跑 batch-ack）；单条必须用户回「确认删除」（先跑 ack）
+  if (batch) {
+    const bp = path.join(W, 'qc', 'confirm', 'batch-ack.json');
+    let ba = null;
+    try { ba = JSON.parse(fs.readFileSync(bp, 'utf8')) } catch (e) { ba = null }
+    const okAck = ba && ba.phrase === '批量复制' && Date.now() - Number(ba.ts || 0) < 12 * 3600 * 1000;
+    if (!okAck) throw new Error('拒绝批量：没有有效的批量授权（' + bp + '）。用户必须亲口打出「批量复制」，先跑 copy.mjs batch-ack');
+    mark('batch-ack', 'ok');
+  }
   if (!isPlanId(planId)) throw new Error('用法: copy.mjs delete <aavid> <计划ID> <TOKEN>：第 3 个参数必须是数字计划ID，收到 ' + planId);
   // —— 硬闸门：单条人工复制必须有确认单；批量（用户 2026-12-04 定）不需要人工确认
   let receipt = null;
@@ -254,6 +291,7 @@ async function cmdDelete() {
     const rc = JSON.parse(fs.readFileSync(rp, 'utf8'));
     if (rc.planId !== planId) throw new Error('拒绝删除：确认单不属于计划 ' + planId);
     if (rc.token !== token) throw new Error('拒绝删除：TOKEN 与确认单不一致（应为 ' + rc.token + '；TOKEN 必须作为第 5 个位置参数原样传入）');
+    if (!rc.userAck) throw new Error('拒绝删除：确认单没有用户确认语（userAck）。用户回复「确认删除」后，先跑 copy.mjs ack <aavid> <计划ID>');
     if (!fs.existsSync(rc.shot)) throw new Error('拒绝删除：确认截图文件丢失 ' + rc.shot);
     if (Date.now() - rc.ts > RECEIPT_TTL_MS) { mark('receipt-stale', Math.round((Date.now() - rc.ts) / 1000) + 's>5min，改为 reload+重搜'); }
     else { receipt = rc; mark('receipt-ok', rc.shot + ' @ ' + new Date(rc.ts).toISOString()); }
@@ -290,7 +328,8 @@ async function cmdConfirm() {
   if (!planId) throw new Error('用法: copy.mjs confirm <aavid> <planId>');
   if (!isPlanId(planId)) throw new Error('用法: copy.mjs confirm <aavid> <计划ID>：第 3 个参数必须是数字计划ID，收到 ' + planId);
   const page = await connectFor(aavid);
-  await openList(page, aavid);
+  // 1.1.15（用户 2026-12-09 定）：capture 抓完详情后直接在当前列表页截图，不再重载整页。
+  // 只有当前页不是该计划的单条结果时，才重载列表 + 按 ID 搜索（见下方 fallback）。
   // 用户 2026-11-26：进页面先关掉残留的抽屉/弹窗，避免影响操作
   await page.eval('(() => { document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",keyCode:27,bubbles:true})); [...document.querySelectorAll(".aurora-qc-modal-close,.aurora-qc-drawer-close,.semi-icon-close,.semi-modal-close")].forEach(e=>{ try{ e.click() }catch(_){} }); return 1 })()');
   await sleep(600);
@@ -326,10 +365,18 @@ async function cmdConfirm() {
   const outDir = path.join(W, 'qc');
   fs.mkdirSync(outDir, { recursive: true });
   const shot = path.join(outDir, 'confirm-' + planId + '.png');
-  const scrolled = await page.eval('(() => { const tr=[...document.querySelectorAll("tbody tr")].find(r=>(r.innerText||"").includes(' + JSON.stringify(planId) + ')); if (tr) { tr.scrollIntoView({block:"center"}); return "scrolled" } window.scrollTo(0,0); return "norow" })()');
-  mark("confirm-scroll", String(scrolled));
-  await sleep(1000);
+  // 1.1.13（用户 2026-12-09 定）：截图必须能看到计划行本身，否则用户无法确认
+  const rowSel = '(() => { const c=(s)=>(s||"").replace(/ +/g," ").trim(); return [...document.querySelectorAll("tbody tr")].filter(r=>{const t=c(r.innerText); return t.includes(' + JSON.stringify(planId) + ') && t.includes("每日预算") && !t.includes("素材ID")})[0] })()';
+  const scrolled = await page.eval('(() => { const tr = ' + rowSel + '; if (!tr) return "norow"; tr.scrollIntoView({block:"center",inline:"center"}); return "ok" })()');
+  if (scrolled === 'norow') throw new Error('拒绝出确认图：滚到计划行失败（行不存在）');
+  await sleep(600);
+  const vis = await page.eval('(() => { const tr = ' + rowSel + '; if (!tr) return "norow"; const r = tr.getBoundingClientRect(); return (r.top >= 0 && r.bottom <= innerHeight && r.height > 20) ? "in" : "out" })()');
+  if (vis !== 'in') throw new Error('ROW-NOT-VISIBLE 计划行不在视口内（' + vis + '），拒绝出确认图');
+  await page.eval('(() => { const tr = ' + rowSel + '; if (!tr) return 0; tr.style.outline = "3px solid #ff2d55"; tr.style.outlineOffset = "-3px"; tr.style.background = "#fff1f3"; return 1 })()');
+  await sleep(300);
+  mark('confirm-row-visible', vis);
   await page.shot(shot);
+  await page.eval('(() => { for (const t of document.querySelectorAll("tbody tr")) { t.style.outline = ""; t.style.outlineOffset = ""; t.style.background = "" } return 1 })()');
   const ts = Date.now(), token = tokenFor(planId, ts, shot);
   fs.mkdirSync(path.dirname(receiptPath(planId)), { recursive: true });
   fs.writeFileSync(receiptPath(planId), JSON.stringify({ planId, aavid, ts, shot, token, rowText: row }, null, 1));
@@ -605,7 +652,7 @@ function loadWhitelist() {
   if (!file) return null;
   const j = JSON.parse(fs.readFileSync(file, 'utf8'));
   const titles = new Set(Object.keys(j.titles || {}));
-  if (!titles.size) throw new Error('白名单文件里没有 titles: ' + file);
+  if (!titles.size && !j.rows) throw new Error('白名单文件里没有 titles/rows: ' + file);
   const days = Number((j.rule && j.rule.recentDays) || 7);
   // 同名标题 → 白名单里的多个「素材创建时间」（毫秒）；pick-all 用它在同名卡片里挑最接近的一张
   const ctMap = new Map();
@@ -614,7 +661,9 @@ function loadWhitelist() {
     const ms = raw.map((s) => Date.parse(String(s).replace(' ', 'T'))).filter((n) => Number.isFinite(n));
     if (ms.length) ctMap.set(t, ms);
   }
-  return { file, titles, ctMap, cutoff: Date.now() - days * 86400000, days, auto, dry: process.env.QC_WL_DRYRUN === '1' };
+  // 1.1.16：附带 rows 判据（标题 + 发布时间消歧，含黑名单）
+  const rule = j.rows ? loadRule(j) : null;
+  return { file, titles, ctMap, cutoff: Date.now() - days * 86400000, days, auto, dry: process.env.QC_WL_DRYRUN === '1', rule };
 }
 // 用户 2026-12-04 定：白名单模式（默认）新建的计划名统一加 bmd 后缀
 function wlPlanName(name) {
@@ -692,6 +741,7 @@ async function addMaterialsViaDrawer(page, aavid, planId, names, opts = {}) {
   const tgt = (page.id && targets.find((t) => t.id === page.id)) || targets.find((t) => t.url === page.url) || targets[0];
   const res = await pickAllOnTarget(tgt, names, opts.onlyIds, opts.onlyRows, opts.wl);
   if (res.error) throw new Error(res.error);
+  if (res.verifyFail) throw new Error('素材勾选未生效（已勾 ' + (res.verify && res.verify.selected) + '/' + (res.verify && res.verify.picked) + '），已中止提交、计划未改动；漏勾素材 ID: ' + JSON.stringify(((res.verify && res.verify.failed) || []).slice(0, 8)));
   mark('pick', JSON.stringify(res.log));
   res.planName = pname;
   res.planId = String(planId);
@@ -875,10 +925,30 @@ async function cmdClick() {
   mark('locate', JSON.stringify({ text: text, domLeaves: domCount, shadowTextNodes: shadowHit }));
   if (!dry) mark('click', JSON.stringify(await clickByText(page, text)));
 }
-const table = { all: cmdAll, confirm: cmdConfirm, search: cmdSearch, verify: cmdSearch, delete: cmdDelete, create: cmdCreate, materials: cmdMaterials, publish: cmdPublish, click: cmdClick };
+// 1.1.13：用户确认语落盘。ack 只在用户回复「确认删除」后单独调用；batch-ack 只在用户亲口打出「批量复制」后调用
+async function cmdAck() {
+  const planId = process.argv[4];
+  if (!planId || !isPlanId(planId)) throw new Error('用法: copy.mjs ack <aavid> <计划ID>：第 4 个参数必须是数字计划ID');
+  const rp = receiptPath(planId);
+  if (!fs.existsSync(rp)) throw new Error('没有确认单 ' + rp + '，先跑 confirm');
+  const rc = JSON.parse(fs.readFileSync(rp, 'utf8'));
+  rc.userAck = { ts: Date.now(), phrase: '确认删除' };
+  fs.writeFileSync(rp, JSON.stringify(rc, null, 1));
+  mark('ack', 'ok ' + planId);
+}
+async function cmdBatchAck() {
+  const dir = path.join(W, 'qc', 'confirm');
+  fs.mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, 'batch-ack.json');
+  fs.writeFileSync(f, JSON.stringify({ phrase: '批量复制', ts: Date.now() }, null, 1));
+  mark('batch-ack', 'written ' + f);
+}
+const table = { all: cmdAll, confirm: cmdConfirm, search: cmdSearch, verify: cmdSearch, delete: cmdDelete, create: cmdCreate, materials: cmdMaterials, publish: cmdPublish, click: cmdClick, ack: cmdAck, 'batch-ack': cmdBatchAck };
 const cmd = process.argv[2];
 if (!table[cmd]) { console.log('usage: node copy.mjs <all|confirm|search|delete|create|materials|publish|verify|click> ...')
   console.log('  all <aavid> <params.json>   一条龙：新建+发布+素材')
-  console.log('  confirm <aavid> <计划ID>    出确认截图+确认单（删除前置）')
+  console.log('  confirm <aavid> <计划ID>    出确认截图+确认单（删除前置）');
+  console.log('  ack <aavid> <计划ID>        用户回「确认删除」后写入 userAck（delete 前置）');
+  console.log('  batch-ack                   用户亲口打出「批量复制」后写入批量授权（--batch 前置，12 小时有效）');
   console.log('  materials <aavid> <计划ID> [params.json] [--dry]  详情抽屉加素材'); process.exit(2); }
 try { await table[cmd](); mark('done'); process.exit(0) } catch (e) { console.log('ERR ' + e.message); process.exit(3) }

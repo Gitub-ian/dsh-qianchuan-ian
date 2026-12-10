@@ -1,6 +1,6 @@
 {
   "name": "dsh-qianchuan-ian",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "module",
   "description": "DSH 千川 v2（Windows）：对话式配置引导（qianchuan-ian-setup）+ 两个技能（乘方推商品计划复制 qianchuan-ian-cf / 直播盯盘控量 qianchuan-ian-live）。",
   "license": "MIT",
@@ -16,8 +16,16 @@
       "patch": "./cordis.patch.yml"
     }
   },
+  "upstream": {
+    "package": "dsh-qianchuan-toolkit",
+    "repository": "https://github.com/Gitub-ian/dsh-qianchuan-toolkit",
+    "version": "1.1.19",
+    "syncedAt": "2026-12-10",
+    "note": "assets/cf-product 与 assets/live-control 是上游技能的打包副本，按补丁同步；ian 外壳层（bootstrap/guide/tables/bridge/instances/config/scripts 包装器/assets/setup）不随上游变化。ian 自己的技能改动记在 docs/skill-patches.md。"
+  },
   "files": [
     "lib",
+    "docs",
     "assets",
     "cordis.patch.yml",
     "bootstrap.mjs",
