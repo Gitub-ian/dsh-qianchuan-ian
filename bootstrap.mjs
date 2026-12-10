@@ -552,6 +552,7 @@ function usage() {
       '首次引导（新用户从这里开始）：',
       '  node bootstrap.mjs install --file answers.json  一条命令装完：建目录+三张表+写全部配置+建实例+快捷方式（推荐，少弹授权）',
       '  node bootstrap.mjs guide                        第0步：环境自检 + 建三张表 + 看引导进度',
+      '  node bootstrap.mjs guide mode chat|web             第1步：先选配置方式（对话式 / 网页式，写的是同一份配置）',
       '  node bootstrap.mjs guide answer product cf|live|both   第1步：选产品线',
       '  node bootstrap.mjs guide set cf.accounts 示例账户/1000000000000001   第2步：一张表，一条一条答',
       '  node bootstrap.mjs guide build [--no-shortcut]  第3步：按配置建实例',

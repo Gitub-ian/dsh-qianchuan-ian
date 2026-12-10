@@ -5,7 +5,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { dataPaths, readRegistry, isPortListening } from './instances.mjs'
-import { readGuide, ensureGuide, answerProduct, saveGuide, stepTitle, advanceAfterConfig } from './guide.mjs'
+import { readGuide, ensureGuide, answerMode, answerProduct, saveGuide, stepTitle, advanceAfterConfig } from './guide.mjs'
 import { readSkill } from './skills.mjs'
 import { spawn } from 'node:child_process'
 import {
@@ -15,6 +15,7 @@ import {
   applyAnswers,
   installFromPayload,
   importDataFile,
+  bindInstance,
 } from './guide-cli.mjs'
 import { buildWhitelist, tablePaths, ensureTables } from './tables.mjs'
 import { collectCheck, renderCheck, loadSettings } from './config.mjs'
@@ -114,6 +115,8 @@ async function statePayload(ctx) {
     dataDir: dataPaths().data,
     step: state.step,
     stepTitle: stepTitle(state.step),
+    mode: state.mode || '',
+    modeLabel: state.mode === 'web' ? '网页式' : state.mode === 'chat' ? '对话式' : '未选',
     product: state.product || '',
     next: buildNext(state),
     overview: buildOverview(state),
@@ -161,6 +164,22 @@ export async function handleWeb(req, res, ctx) {
       state = answerProduct(state, product)
       saveGuide(state)
       return sendJson(res, 200, { ok: true, product: state.product }), true
+    }
+
+    if (isPost && pathname === '/api/mode') {
+      const body = await jsonBody(req)
+      let state = readGuide() || ensureGuide()
+      state = answerMode(state, String(body.mode || '').trim())
+      syncAll()
+      return sendJson(res, 200, { ok: true, mode: state.mode, modeLabel: state.mode === 'web' ? '网页式' : '对话式' }), true
+    }
+
+    if (isPost && pathname === '/api/bind') {
+      const body = await jsonBody(req)
+      const id = String(body.id || '').trim()
+      if (!id) throw new Error('要绑哪个实例？给 id')
+      const out = bindInstance(id, { aavid: body.aavid, name: body.name, awemeId: body.awemeId, nickname: body.nickname })
+      return sendJson(res, 200, { ok: true, id: out.item.id, kind: out.item.kind, label: out.label, missing: out.missing }), true
     }
 
     if (isPost && pathname === '/api/apply') {

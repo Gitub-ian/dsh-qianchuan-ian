@@ -32,6 +32,10 @@ textarea { resize:vertical; min-height:58px; font-family:ui-monospace,Consolas,m
 .btn { background:#1c232c; color:var(--fg); border:1px solid var(--line); border-radius:9px; padding:8px 14px; font:inherit; cursor:pointer; }
 .btn:hover { border-color:#3a4657; } .btn.primary { background:var(--acc); border-color:var(--acc); color:#fff; } .btn.primary:hover { filter:brightness(1.08); }
 .btn.big { padding:10px 18px; font-size:14.5px; } .btn:disabled { opacity:.55; cursor:default; }
+.mode-line { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+#instances li { flex-wrap:wrap; }
+#instances .bind { display:flex; gap:6px; width:100%; align-items:center; margin-top:2px; }
+#instances .bind input { flex:1; min-width:120px; padding:6px 8px; font-size:12.5px; }
 .hint { color:var(--dim); font-size:12px; } .hint.ok { color:#67d39b; } .hint.err { color:#ec7b83; }
 .link { color:#8fb4ff; font-size:12.5px; text-decoration:none; } .link:hover { text-decoration:underline; }
 .drop { border:1px dashed #39424f; border-radius:10px; padding:22px; text-align:center; cursor:pointer; display:flex; flex-direction:column; gap:4px; color:var(--dim); }

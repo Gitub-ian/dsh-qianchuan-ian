@@ -150,6 +150,9 @@
     ul.innerHTML = ''
     var list = S.instances || []
     if (!list.length) { ul.innerHTML = '<li class="empty">还没建实例。</li>'; return }
+    var pending = {}
+    var nb = S.next && S.next.action === 'bind' ? (S.next.instances || []) : []
+    nb.forEach(function (x) { pending[x.id] = true })
     list.forEach(function (it) {
       var li = document.createElement('li')
       var kind = document.createElement('span')
@@ -182,8 +185,43 @@
       li.appendChild(port)
       li.appendChild(sp)
       li.appendChild(btn)
+      if (pending[it.id]) li.appendChild(bindRow(it))
       ul.appendChild(li)
     })
+  }
+  function bindRow(it) {
+    var box = document.createElement('div')
+    box.className = 'bind'
+    var a = document.createElement('input')
+    a.type = 'text'
+    var b = document.createElement('input')
+    b.type = 'text'
+    if (it.kind === 'cf') {
+      a.placeholder = '账户ID（必填，地址栏 aavid=）'
+      b.placeholder = '账户名（选填）'
+    } else {
+      a.placeholder = '抖音号名称（必填）'
+      b.placeholder = '抖音号ID（选填）'
+    }
+    var go = document.createElement('button')
+    go.className = 'btn primary'
+    go.textContent = '绑定'
+    go.addEventListener('click', async function () {
+      var v1 = a.value.trim()
+      var v2 = b.value.trim()
+      if (!v1) { toast(it.kind === 'cf' ? '先填账户ID' : '先填抖音号名称', true); return }
+      go.disabled = true
+      try {
+        var body = it.kind === 'cf' ? { id: it.id, aavid: v1, name: v2 } : { id: it.id, nickname: v1, awemeId: v2 }
+        var r = await api('/api/bind', body)
+        toast('已绑定：' + r.label)
+        await load()
+      } catch (e) { toast(e.message, true); go.disabled = false }
+    })
+    box.appendChild(a)
+    box.appendChild(b)
+    box.appendChild(go)
+    return box
   }
   function render() {
     var dirName = String(S.dataDir || '').split(/[\\/]/).filter(Boolean).pop() || ''
@@ -194,6 +232,11 @@
     var mode = (S.runstate && S.runstate.mode) || 'paused'
     $('#badge-runs').textContent = '总开关 ' + (mode === 'running' ? '运行中' : mode === 'paused' ? '已暂停' : mode)
     $('#badge-runs').classList.add('on')
+    var mm = S.mode || ''
+    var mn = $('#mode-name')
+    if (mn) mn.textContent = mm === 'web' ? '网页式（本页填表）' : mm === 'chat' ? '对话式（在聊天里问我）' : '未选（本页保存即算网页式）'
+    var mb = $('#btn-mode')
+    if (mb) mb.textContent = mm === 'chat' ? '改成网页式' : '改成对话式'
     document.querySelectorAll('.choice').forEach(function (b) { b.classList.toggle('on', b.dataset.product === S.product) })
     $('#next-tip').textContent = (S.next && (S.next.prompt || S.next.stepTitle)) || ''
     renderForms()
@@ -203,6 +246,7 @@
   async function load() {
     try {
       S = await api('/api/state')
+      if (!S.mode) { await api('/api/mode', { mode: 'web' }); S = await api('/api/state') }
       render()
     } catch (e) {
       $('#meta').textContent = '读不到配置：' + e.message
@@ -217,6 +261,15 @@
         toast('产品线已选')
       } catch (e) { toast(e.message, true) }
     })
+  })
+  var modeBtn = $('#btn-mode')
+  if (modeBtn) modeBtn.addEventListener('click', async function () {
+    var want = (S && S.mode) === 'chat' ? 'web' : 'chat'
+    try {
+      await api('/api/mode', { mode: want })
+      await load()
+      toast('配置方式已改成' + (want === 'web' ? '网页式' : '对话式'))
+    } catch (e) { toast(e.message, true) }
   })
   $('#btn-save').addEventListener('click', async function () {
     var btn = this

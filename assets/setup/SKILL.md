@@ -11,6 +11,7 @@
    node bootstrap.mjs guide next --json
    ```
    返回里 `action` 不是 `null`，就按它问、按它办；**不许**跳过引导直接建实例、直接复制计划、直接长篇解释。
+   第一次的 `action` 通常是 **`mode`**：**第一件事**是用一次弹窗问「配置方式：对话式 / 网页式」。选 `chat` 就按本文件往下走；选 `web` 只跑 `node bootstrap.mjs panel --no-open` 把地址发给用户，**不要再弹参数窗**，等用户说「装好了」再 `guide next --json` 接着走绑定。
 1. **用弹窗问，一次问完、一次写入**。把所有剩余问题放进**一次** `ask_user_question` 调用（它的 `questions` 数组，界面会显示 `1/7 … 7/7`），每问 2–4 个选项、推荐项第一并标「推荐」。用户答完写一个 `answers.json`，跑**一次** `guide apply --file` 统一校验并落盘——**不要一项一条命令、一项一次授权**。
 2. **不问路径**。三张表（素材库 / 素材数据库 / 白名单）插件自己建在 `templates/`；用户只负责把平台导出的素材数据发给你。
 3. **不猜账户 ID**。`aavid` 让用户给，或扫码登录后你从地址栏读 `aavid=`；读不到就弹窗问。
@@ -50,6 +51,8 @@ node bootstrap.mjs panel              // 拉起服务并打开 http://127.0.0.1:
 node bootstrap.mjs panel --no-open    // 只打印地址
 ```
 
+页头显示当前配置方式（网页式 / 对话式），旁边「切换」可改回对话式，改完你继续用弹窗问。实例列表里没绑完的多一行输入框：乘方填账户ID（名称选填）、巡航填抖音号名称（ID 选填），点「绑定」等价 `guide bind`，绑完提示自动消失。
+
 页面上六块：① 产品线（点按钮）② 全部参数表单（带当前值/默认值，必填缺了会提示）③ 素材数据库（拖 xlsx 自动并库 + 重建白名单，可下载三张表）④ 「安装」（等价 `install`，日志直接显示）⑤ 实例列表（打开浏览器 / 巡航总开关）⑥ 一键体检。
 
 - 用户要自己点就给他地址；他在页面上改了配置，你下次跑 `guide next --json` / `guide overview --json` 看到的就是新值，**不要再用弹窗问一遍**。
@@ -78,10 +81,11 @@ while (true) {
 | 字段 | 含义 |
 |---|---|
 | `step` / `stepTitle` | 第几步（0 自检 / 1 产品线 / 2 配置 / 3 建实例 / 4 绑定 / 5 收工） |
-| `action` | `env` \| `product` \| `config` \| `build` \| `bind` \| `data` \| `finish` |
+| `action` | `env` \| `mode` \| `product` \| `web` \| `config` \| `build` \| `bind` \| `data` \| `finish` |
 | `prompt` | 直接念给用户的一句话 |
 | `question` | 仅 `config`：`{skill,key,label,ask,type,options,current,default,command}` |
-| `options` | 仅 `product`：`[{key,label}]` |
+| `options` | 仅 `product` / `mode`：`[{key,label}]` |
+| `url` | 仅 `web`：本机配置页地址（`http://127.0.0.1:9470/setup`） |
 | `instances` | 仅 `bind`：待绑实例与绑定命令模板 |
 | `command` | 用户答完要跑的命令 |
 
@@ -93,7 +97,20 @@ node bootstrap.mjs guide
 
 干四件事：Node ≥18、建数据目录、找 Chrome/Edge 写 `settings.json`、建三张表模板。✔ 三行后自动进第 1 步。
 
-## 第 1 步 · 选产品线（弹窗）
+## 第 1 步 · 选配置方式（0.1.9 起，弹窗二选一）
+
+`guide next --json` 返回 `action: "mode"` 时先问这一问，**一次弹窗只问这一个问题**：
+
+- `chat` 对话式（推荐）：按本文件继续，把所有参数一次弹窗问完。
+- `web` 网页式：`node bootstrap.mjs panel --no-open` 拿到地址发给用户；他在页面上选产品线、填参数、拖素材库、点安装。**不要再弹参数窗**，等用户说「装好了」再 `guide next --json`。
+
+```
+node bootstrap.mjs guide mode chat|web
+```
+
+两种方式写的是同一份配置（`guide.state.json` + `skills/*.json` + 三张表），随时可以切回：`guide mode chat` 之后你继续用弹窗问；页面头部也能切。老用户（已经答过产品线、`mode` 为空）不会被追问，按对话式继续。
+
+## 第 2 步 · 选产品线（弹窗）
 
 弹一个对话框，三个选项：`乘方·推商品（复制在投计划补量）` / `直播巡航（盯盘掉线自动控量）` / `两个都要`。按选择执行：
 

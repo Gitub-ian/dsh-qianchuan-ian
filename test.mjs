@@ -15,6 +15,7 @@ const { cfEnv, buildTargets, syncAll, parseNotify } = await import('./bridge.mjs
 const { ensureDirs, dataPaths, addInstance, readRegistry, saveRegistry, readJson, acquireLock, releaseLock, lockState } = await import('./instances.mjs')
 const instances = await import('./instances.mjs')
 const G = await import('./guide.mjs')
+const { buildNext } = await import('./guide-cli.mjs')
 const { collectCheck } = await import('./config.mjs')
 
 const results = []
@@ -195,6 +196,30 @@ await t('引导状态机：产品线 → 配置 → 建实例 → 绑定 → 收
   assert.match(G.renderGuide(fin), /配好|收工|完成/)
 })
 
+
+await t('配置方式：新用户先选 chat / web，选网页式就转去页面', () => {
+  let st = G.resetGuide()
+  assert.equal(st.mode, null)
+  st = G.markEnv(st, { node: process.version, browser: 'x' })
+  const nx = buildNext(st)
+  assert.equal(nx.action, 'mode')
+  assert.deepEqual(nx.options.map((o) => o.key), ['chat', 'web'])
+  assert.match(nx.command, /guide mode/)
+  st = G.answerMode(st, '对话式')
+  assert.equal(st.mode, 'chat')
+  assert.equal(buildNext(st).action, 'product')
+  assert.throws(() => G.answerMode(st, '瞎写'), /chat \/ web/)
+  st = G.answerMode(st, '网页式')
+  const web = buildNext(st)
+  assert.equal(web.action, 'web')
+  assert.match(web.command, /panel/)
+  assert.match(web.url, /\/setup$/)
+  // 老用户（已经答过产品线、没有 mode 字段）不弹这一问，按对话式继续
+  st = G.answerProduct(st, 'both')
+  st.mode = null
+  assert.ok(['config', 'build'].includes(buildNext(st).action), '老用户不弹 mode/web，直接往下走')
+})
+
 await t('实例锁：抢到 / 重入被拒 / 释放', () => {
   const reg = readRegistry()
   const id = reg.items[0].id
@@ -338,6 +363,21 @@ await t('网页配置页：静态页 / 状态 / 开关 / 导入素材库', async
     assert.equal(st.step, G.readGuide().step)
     assert.equal(st.instances.length, readRegistry().items.length)
     assert.equal(st.overview.skills.length >= 2, true)
+    // 配置方式：页面里能切换；默认空着时页面会自己落成网页式
+    const md = await post('/api/mode', { mode: 'web' })
+    assert.equal(md.data.mode, 'web')
+    const st2 = await (await fetch(base + '/api/state')).json()
+    assert.equal(st2.mode, 'web')
+    // 页面绑定：新建实例 -> 缺账户ID 报错 -> 补上就落 accounts.json
+    const reg2 = readRegistry()
+    const ni = addInstance(reg2, { kind: 'cf', key: 'webbind', name: '页面绑定测试' })
+    saveRegistry(reg2)
+    const badBind = await post('/api/bind', { id: ni.id })
+    assert.equal(badBind.status, 500)
+    const okBind = await post('/api/bind', { id: ni.id, aavid: '1000000000000009', name: '面板测试账户' })
+    assert.equal(okBind.status, 200, JSON.stringify(okBind.data))
+    const acc = JSON.parse(fs.readFileSync(dataPaths().accounts, 'utf8'))
+    assert.equal(acc.items.some((x) => String(x.aavid) === '1000000000000009'), true)
     const rs = await post('/api/runstate', { mode: 'running' })
     assert.equal(rs.data.mode, 'running')
     const rsm = await import('./assets/live-control/scripts/runstate.mjs')

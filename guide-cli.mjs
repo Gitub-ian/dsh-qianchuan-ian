@@ -8,7 +8,9 @@ import { addInstance, dataPaths, ensureDirs, readJson, readRegistry, saveRegistr
 import { SKILL_KEYS, SKILL_TITLE, answer, parseValue, progress, readSkill, sheetText, fieldText, writeSkill, FIELDS } from './skills.mjs'
 import {
   GUIDE_SCHEMA,
+  MODE_LABEL,
   advanceAfterConfig,
+  answerMode,
   answerProduct,
   bindLedger,
   configDone,
@@ -93,6 +95,7 @@ async function ensureReady() {
 export async function cmdGuide(args) {
   const sub = args._[1] || 'status'
   if (sub === 'answer') return cmdAnswer(args)
+  if (sub === 'mode') return cmdMode(args)
   if (sub === 'set' || sub === 'config') return cmdSet(args)
   if (sub === 'install') return cmdInstall(args)
   if (sub === 'build') return cmdBuild(args)
@@ -265,9 +268,7 @@ export async function cmdInstall(args) {
   return { state: out.state, written: out.written, created: out.created }
 }
 
-async function cmdBind(args) {
-  const id = args._[2]
-  if (!id) throw new Error('用法：node bootstrap.mjs guide bind <实例id> --aavid <账户ID> --name <账户名> | --nickname <抖音号名称> [--aweme-id <ID>]')
+export function bindInstance(id, info) {
   const reg = readRegistry()
   const bare = String(id).replace(/^(cf|live)-/i, '')
   const prefixed = /^(cf|live)-/i.test(String(id)) ? String(id).split('-')[0].toLowerCase() : ''
@@ -277,25 +278,62 @@ async function cmdBind(args) {
   })
   const item = reg.items.find((it) => it.id === id) || aliasHit
   if (!item) throw new Error('没有实例 ' + id + '（现有：' + (reg.items.map((it) => it.id).join(' / ') || '无') + '）')
-  let state = requireState()
-  if (!state.env || !state.env.node) state = await envCheck(state)
+  const state = requireState()
+  const raw = info || {}
+  const data = {}
+  for (const k of ['aavid', 'name', 'awemeId', 'nickname', 'orgId']) {
+    if (raw[k] !== undefined && raw[k] !== null && String(raw[k]).trim() !== '') data[k] = String(raw[k]).trim()
+  }
+  if (item.kind === 'cf' && !data.aavid) throw new Error('乘方实例要带账户 ID（千川地址栏 aavid= 后面那串数字）')
+  if (item.kind === 'live' && !data.awemeId && !data.nickname) throw new Error('巡航实例给抖音号名称就行（有 ID 可一起给）')
+  const out = bindLedger(state, item.kind, item, data)
+  const e = out.entry
+  out.item = item
+  out.label = item.kind === 'cf' ? (e.name || e.key) + ' / ' + e.aavid : (e.nickname || e.key) + (e.awemeId ? ' / ' + e.awemeId : '')
+  try { syncAll() } catch (err) { out.syncError = err.message }
+  return out
+}
+
+async function cmdBind(args) {
+  const id = args._[2]
+  if (!id) throw new Error('用法：node bootstrap.mjs guide bind <实例id> --aavid <账户ID> --name <账户名> | --nickname <抖音号名称> [--aweme-id <ID>]')
+  await ensureReady()
   const flagMap = { aavid: 'aavid', name: 'name', 'aweme-id': 'awemeId', nickname: 'nickname', 'org-id': 'orgId' }
   const info = {}
   for (const flag of Object.keys(flagMap)) {
     const v = args[flag]
     if (v !== undefined && v !== true) info[flagMap[flag]] = String(v)
   }
-  if (item.kind === 'cf' && !info.aavid) throw new Error('乘方实例要带 --aavid <账户ID>（千川地址栏 aavid= 后面那串数字）')
-  if (item.kind === 'live' && !info.awemeId && !info.nickname) throw new Error('巡航实例给抖音号名称就行：--nickname <抖音号名称>（有 ID 可加 --aweme-id）')
-  const out = bindLedger(state, item.kind, item, info)
-  const e = out.entry
-  const label = item.kind === 'cf' ? (e.name || e.key) + ' / ' + e.aavid : (e.nickname || e.key) + (e.awemeId ? ' / ' + e.awemeId : '')
-  console.log('✔ 已绑定 ' + item.id + '：' + label + '（写入 ' + (item.kind === 'cf' ? 'accounts.json' : 'awemes.json') + '）')
+  const out = bindInstance(id, info)
+  const item = out.item
+  console.log('✔ 已绑定 ' + item.id + '：' + out.label + '（写入 ' + (item.kind === 'cf' ? 'accounts.json' : 'awemes.json') + '）')
   if (out.missing.length) console.log('  还剩 ' + out.missing.length + ' 个没绑：' + out.missing.join(' / '))
-  syncAll()
+  if (out.syncError) console.log('  ⚠ 同步配置失败：' + out.syncError)
   console.log('')
   console.log(renderGuide(out.state))
   return out
+}
+
+export async function cmdMode(args) {
+  const mode = args._[2]
+  let state = await ensureReady()
+  if (!mode) {
+    console.log('当前配置方式：' + (state.mode ? MODE_LABEL[state.mode] : '未选'))
+    console.log('用法：node bootstrap.mjs guide mode <chat|web>   （chat=对话式，web=网页式）')
+    return state
+  }
+  state = answerMode(state, mode)
+  console.log('✔ 配置方式：' + MODE_LABEL[state.mode])
+  const next = buildNext(state)
+  console.log('')
+  if (state.mode === 'web') {
+    console.log('下一步：node bootstrap.mjs panel --no-open')
+    console.log('把地址发给用户；页面上填完点安装，回来再 guide next。')
+  } else {
+    console.log('下一步：' + next.command)
+    if (next.prompt) console.log('  ' + next.prompt)
+  }
+  return state
 }
 
 async function cmdCheck(args) {
@@ -485,12 +523,33 @@ function unboundInstances(state, kinds) {
 
 export function buildNext(state) {
   const kinds = SKILL_KEYS.filter((k) => (state.enabled || {})[k])
-  const base = { schema: 1, step: state.step, stepTitle: stepTitle(state.step), action: null }
+  const base = { schema: 1, step: state.step, stepTitle: stepTitle(state.step), action: null, mode: state.mode || null }
   if (!state.env || !state.env.node) {
     return Object.assign(base, {
       step: 0, stepTitle: stepTitle(0), action: 'env',
       prompt: '先做环境自检：检查 Node、找 Chrome、建数据目录和三张表模板。',
       command: 'node bootstrap.mjs guide',
+    })
+  }
+  if (!state.mode && state.step <= 1) {
+    return Object.assign(base, {
+      step: 1, stepTitle: '选配置方式', action: 'mode',
+      prompt: '这次你想怎么填配置？两种方式写的是同一份配置（同一批文件、同一段校验），随时能换。',
+      options: [
+        { key: 'chat', label: '对话式（推荐）：我把问题一次弹窗问完，你点选/填，剩下的我跑' },
+        { key: 'web', label: '网页式：给你一个本机地址，你在页面上填表、拖素材库、点安装' },
+      ],
+      command: 'node bootstrap.mjs guide mode <chat|web>',
+    })
+  }
+  if (state.mode === 'web' && state.step >= 1 && state.step <= 3) {
+    const port = Number(process.env.QCV2_PORT || 9470)
+    return Object.assign(base, {
+      action: 'web',
+      url: 'http://127.0.0.1:' + port + '/setup',
+      prompt: '网页式配置：把地址发给用户自己填（选产品线、填参数、拖素材库、点安装）。装完回来 guide next 接着走绑定；不要在对话里重复问参数。',
+      command: 'node bootstrap.mjs panel --no-open',
+      thenCommand: 'node bootstrap.mjs guide next --json',
     })
   }
   if (!kinds.length) {
@@ -679,6 +738,8 @@ export function buildOverview(state) {
     schema: 1,
     step: state.step,
     stepTitle: stepTitle(state.step),
+    mode: state.mode || null,
+    modeLabel: state.mode ? MODE_LABEL[state.mode] : '',
     product: state.product,
     skills,
     tables: {

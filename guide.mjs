@@ -20,6 +20,7 @@ export function newGuideState() {
     schema: GUIDE_SCHEMA,
     step: 0,
     env: {},
+    mode: null,
     product: null,
     enabled: { cf: false, live: false },
     flags: { dataSkipped: false },
@@ -39,6 +40,7 @@ export function readGuide() {
   const out = Object.assign(base, raw)
   out.enabled = Object.assign({ cf: false, live: false }, raw.enabled || {})
   out.flags = Object.assign({ dataSkipped: false }, raw.flags || {})
+  if (out.mode !== 'chat' && out.mode !== 'web') out.mode = null
   out.lines = { cf: Object.assign({ built: [], bound: [], builtDone: false, done: false }, (raw.lines || {}).cf || {}), live: Object.assign({ built: [], bound: [], builtDone: false, done: false }, (raw.lines || {}).live || {}) }
   return out
 }
@@ -59,7 +61,7 @@ export function resetGuide(kind) {
   const state = ensureGuide()
   if (!kind || kind === 'cf') { state.enabled.cf = false; state.lines.cf = { built: [], bound: [], builtDone: false, done: false } }
   if (!kind || kind === 'live') { state.enabled.live = false; state.lines.live = { built: [], bound: [], builtDone: false, done: false } }
-  if (!state.enabled.cf && !state.enabled.live) { state.product = null; state.step = 1 }
+  if (!state.enabled.cf && !state.enabled.live) { state.product = null; state.mode = null; state.step = 1 }
   return saveGuide(state)
 }
 
@@ -77,6 +79,18 @@ export function answerProduct(state, product) {
   state.product = hit.length === 2 ? 'both' : hit[0]
   state.enabled = { cf: hit.indexOf('cf') >= 0, live: hit.indexOf('live') >= 0 }
   state.step = 2
+  return saveGuide(state)
+}
+
+export const MODE_LABEL = { chat: '对话式', web: '网页式' }
+
+// 0.1.9 起：先选配置方式，再选产品线
+export function answerMode(state, mode) {
+  const m = String(mode == null ? '' : mode).trim().toLowerCase()
+  const map = { chat: 'chat', 对话: 'chat', 对话式: 'chat', web: 'web', 网页: 'web', 网页式: 'web', page: 'web' }
+  const hit = map[m]
+  if (!hit) throw new Error('配置方式只认 chat / web（对话式 / 网页式）')
+  state.mode = hit
   return saveGuide(state)
 }
 
@@ -195,6 +209,7 @@ export function renderGuide(state) {
   const s = state || ensureGuide()
   const lines = []
   lines.push('千川 v2 · 首次引导（' + stepTitle(s.step) + '）')
+  if (s.mode) lines.push('配置方式：' + MODE_LABEL[s.mode] + '（改：node bootstrap.mjs guide mode <chat|web>）')
   if (s.step === 0) {
     lines.push('还没做环境自检：运行 node bootstrap.mjs guide')
     return lines.join('\n')
@@ -202,6 +217,13 @@ export function renderGuide(state) {
   if (s.step === 1) {
     lines.push('环境自检：✔ ' + (s.env.node ? 'Node ' + s.env.node : '已通过') + (s.env.browser ? ' · ' + String(s.env.browser).split(/[\\/]/).pop() : ''))
     lines.push('')
+    if (!s.mode) {
+      lines.push('这次想怎么填配置？（两种方式写的是同一份配置，随时能换）')
+      lines.push('  chat  对话式：我把问题一次弹窗问完，你点选/填（推荐）')
+      lines.push('  web   网页式：给你本机地址，你在页面上填表、拖素材、点安装')
+      lines.push('命令：node bootstrap.mjs guide mode <chat|web>')
+      return lines.join('\n')
+    }
     lines.push('要配哪条产品线？回一句就行：')
     lines.push('  cf    乘方 · 推商品（复制计划）')
     lines.push('  live  直播巡航（盯盘控量）')
