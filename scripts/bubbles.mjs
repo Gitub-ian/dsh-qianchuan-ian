@@ -105,7 +105,7 @@ const FIND_JS = `(() => {
     }
   };
   walk(document, 0);
-  // 2026-12-06 登记 P6：乘方「联盟合作达人自动投」推广弹窗（.tools-vmok-plugin-modal__wrap）
+  // 2026-12-06 登记 P10（ian 编号；上游同批 P6/P7 是平台公告横幅与编辑页蓝卡）：乘方「联盟合作达人自动投」推广弹窗（.tools-vmok-plugin-modal__wrap）
   // 关闭按钮 .tools-vmok-plugin-modal__close-icon 是 24×24 的无文字 div，被通用规则的小尺寸过滤挡掉，单独兜一层
   for (const el of document.querySelectorAll('.tools-vmok-plugin-modal__close-icon, [class*="vmok-plugin-modal"][class*="close-icon"]')) {
     if (seen.has(el) || inDrawer(el)) continue;

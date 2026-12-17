@@ -190,7 +190,10 @@ export function buildLaunchArgs(item, profile) {
   ]
 }
 
-export const VERSION = '2.0.0-p0'
+// 版本号唯一来源是 package.json —— /health 与 launcher.json 都读这里，别再手改（0.1.10 修正）
+export const VERSION = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version } catch (e) { return '0.0.0' }
+})()
 export const LAUNCHER_DEFAULT_PORT = 9470
 const BASH_EOL = String.fromCharCode(10)
 

@@ -1,4 +1,6 @@
-# 千川乘方「推商品」技能包（计划复制 / 补素材 / 素材核对）
+# 千川乘方「推商品」技能包（计划复制 / 补素材 / 素材核对 / 定点补素材）
+
+> **操作前先读 `references/00-乘方操作手册.md`**——完整操作手册（铁律 / 开工闸门 / 决策树 / 命令表 / 故障速查 / 原因码）。模型照着手册执行，**不得偏离**；本 SKILL.md 与手册冲突时，以手册为准。
 
 > **动手前先自检**：`node bootstrap.mjs guide next --json`；`action` 不为 `null` 就先按 `qianchuan-ian-setup` 技能走配置引导，别直接开始。
 > **v2 插件托管（dsh-qianchuan-ian）**：配置从插件 `skills/cf.json` 读（账户 aavid、素材模式、白名单 ROI 门槛与回看天数、删前是否确认、退款优化周期口径）。
@@ -16,23 +18,34 @@
 5. **任何偏离先报批**：改参数、改步骤、改选择方式、改脚本，都必须先讲清楚并经用户同意；未经允许不得改脚本。
 6. **不得用「省时间」「我觉得更快」作为绕过脚本的理由**；判断不了就停下来问，不许猜。
 
-## 三个功能（一个技能装三件事）
+## 四个功能（一个技能装四件事）
 
 | 功能 | 用户怎么说 | 主脚本 | 看哪一节 |
 |---|---|---|---|
 | 计划复制 | 复制这条计划 / 重建计划 / 改 ROI 后复制 / 批量复制 | `copy.mjs`（search/confirm/delete/all/materials）、`batch-copy.sh` | 第 2 节「六阶段流程」 |
 | 补素材 | 新素材添加 / 把新发布的视频补进在投计划 | `newmat.mjs scan\|apply` | 「新发布素材自动加投」 |
 | 素材核对 | 这条视频加了没 / 对齐表查一下 / 素材有没有漏加 | `align.mjs` + `db.mjs`（读素材库表单） | 「素材核对」 |
+| 定点补素材 | 按这张表补素材 / 定点补素材 / 对齐表里有几条没加，补一下 | `align-add.mjs`（report\|plan\|apply\|back） | 「定点补素材」 |
 
-三个功能共用一套浏览器会话（9223）与同一个工作目录（`QC_WORKDIR`，默认当前目录）：加投流水写 `$QC_WORKDIR/newmat/`，素材库/白名单/报表写 `$QC_WORKDIR/align/`，确认单与截图写 `$QC_WORKDIR/qc/`。
+四个功能共用一套浏览器会话（9223）、同一个工作目录（`QC_WORKDIR`，默认当前目录）：加投流水写 `$QC_WORKDIR/newmat/`，素材库/白名单/报表写 `$QC_WORKDIR/align/`，确认单与截图写 `$QC_WORKDIR/qc/`。
 
+## 素材生产线总览（四条路径怎么选）
+
+这四条是同一件事的四个环节，共用同一批数据（`align/matlib/` 素材库、`align/plans-live-*.json` 在投清单、`align/whitelist-*.json` 黑/白口径、`qc/links-cache.json` 短链缓存）和同一套判据（`scripts/selrule.mjs`）。**口径只在这四处改，四条路径同时生效，不要在某一路另写一套。**
+
+| 你要干的事 | 走哪条 | 动页面吗 | 细节 |
+|---|---|---|---|
+| 复制一条在投计划（改 ROI / 换素材后重建） | `copy.mjs` / `batch-copy.sh` | 动 | 本文「六阶段流程」 |
+| 某达人近期发的新素材补进在投计划 | `newmat.mjs apply` | 动 | 本文「新发布素材自动加投」 |
+| 核对一批视频到底加没加 | `snapshot.mjs` + `db.mjs` + `align.mjs` / `align-links.mjs` | 不动 | 本文「素材核对」 |
+| 给一张素材上传对齐表，把没加的补上并回写 | `align-add.mjs` | 动（第 3 步 apply） | `references/08-定点补素材.md` |
 ## 三个表单（数据文件）
 
 | 表单 | 谁产生 | 落在哪 | 用途 |
 |---|---|---|---|
 | 素材数据表 | 用户从千川导出 `.xlsx` | 用户给路径 | `whitelist.mjs build` 的输入（素材ID / 创建时间 / 视频名称 / ROI / 消耗） |
 | 白名单表单 | `whitelist.mjs build` | `align/whitelist-<日期>.json` | 复制时只勾「白名单命中 或 近 7 天发布」的素材 |
-| 素材库表单（在投素材库） | `copy.mjs`（复制成功写入新计划全量）＋ `newmat.mjs`（补素材时自动全量重刷）＋ `snapshot.mjs`（只在用户明确要求时跑） | `align/matlib/plan-<计划ID>.json` → `matlib-xlsx.mjs` 导 `素材库表单-<日期>.xlsx` | 核对「这条视频是否已在某条在投计划里」；收录用户手工加进计划的素材 |
+| 素材库表单（在投素材库） | `copy.mjs`（复制成功写入新计划全量）＋ `newmat.mjs`（补素材时自动全量重刷）＋ `align-add.mjs`（定点补素材回读刷新；任何素材变动动作都必须实时更新） | `align/matlib/plan-<计划ID>.json` → `matlib-xlsx.mjs` 导 `素材库表单-<日期>.xlsx` | 核对「这条视频是否已在某条在投计划里」；收录用户手工加进计划的素材 |
 
 > **素材库表单必须跟补素材同步更新（1.1.0+）**：`newmat.mjs` 每读完一个抖音号的卡片，就把该计划**全部卡片**（视频ID / 抖音号UID / 标题 / 发布时间 / 是否已勾选）覆盖写进 `align/matlib/plan-<id>.json`，并按视频ID与上一版比对打印 `LIB-SYNC … added= removed=`。写的是全量集合而不是「本次补的几条」，所以用户手工加/删的素材也会同步（自动 prune）。导表：`node scripts/matlib-xlsx.mjs`。**1.1.6 起复制成功那次写的是页面真实勾选态**（勾选失败的卡记 0），不再把「打算勾」当「已勾」——8 号那批计划自报 23、实际 6 的根因即此。补素材扫描加 `--skip-file=<清单>`（每行一个计划 ID）可整条跳过刚复制的计划。
 
@@ -477,6 +490,7 @@ node scripts/pick-all.mjs "抖音号名1,抖音号名2,...,抖音号名N"
 | `scripts/snap2records.mjs` | 快照 JSONL → `align/snap-records/records-*.csv`，供 `db.mjs` 并入在投素材库 |
 | `scripts/db.mjs` | 建/更新素材库：`build`（读 records-*.csv → `align/db.json`）/ `stats` |
 | `scripts/align.mjs` | 对「素材上传对齐表」逐行判定已添加/未添加，出三 sheet 报表 |
+| `scripts/align-links.mjs` | 同上，但**按视频ID精确比对**（解析 v.douyin.com 短链取真实视频ID），对齐表带短链时首选（1.1.20+） |
 | `scripts/xlsx.mjs` | 零依赖 xlsx 读写（readXlsx / writeXlsx），白名单表单与素材库表单共用 |
 
 > **落盘位置**：确认单与删除前截图写在 `$QC_WORKDIR/qc/`（`QC_WORKDIR` 不设时用当前工作目录）。`confirm` 与 `delete` 必须在同一目录/同一 `QC_WORKDIR` 下执行，否则 delete 会以「没有确认单」拒绝；跨会话协作时两边各自指向自己的工作区即可，互不弹授权。
@@ -520,7 +534,7 @@ node scripts/copy.mjs all     1860422794525708 qc/params-1880459534529783.json
 
 - 场景：计划投放中，达人后续发布了新视频，计划不会自动抓取 → 按「近 N 天且未勾选」补进计划。
 - 判据只看弹窗卡片的 `createtime`（视频发布时间），**不要**用「排在最前面就是新素材」这种经验判断（会把超期未勾的误勾）；同一账号同文案的重复视频全部勾选。
-- `node scripts/newmat.mjs scan <aavid> [--days=7] [--plan=ID]` 只读，打印每个号的候选数；`apply` 才真勾选并提交。**新素材时间范围统一 7 天**（用户 2026-12-09 定，与复制计划白名单的「近 7 天」一致）。
+- `node scripts/newmat.mjs scan <aavid> [--days=30] [--plan=ID]` 只读，打印每个号的候选数；`apply` 才真勾选并提交。**素材勾选规则三条链路统一**（用户 2026-12-15 定）：唯一出口 `selrule.mjs` —— 窗口 `RECENT_DAYS=30`（只允许 `--days=N` 临时覆盖）、兜底 `FALLBACK_TOP=3`、黑白判据 `classify()`；公式＝未勾选 且 非黑 且（标题命中白名单 或 发布时间在近 30 天）。白名单只存质量（优质/劣质），不含时间字段。
 - 只筛一次「投放中」，之后只做「搜 ID → 加素材 → 搜下一个 ID」；搜不到刷新一次，再搜不到就报异常，不反复试。
 - 提交时必须停在**有勾选的账号 tab** 上点「确定」（停在没勾选的号，确定按钮点不动）；点完「确定」即完成，不再核对、不截图。
 - 记录：`$QC_WORKDIR/newmat/records-<aavid>.csv` + `run-*.log` + `state-<aavid>.json`（断点续跑，`--force` 重来）。
@@ -578,10 +592,31 @@ node scripts/matlib-xlsx.mjs --out=xxx.xlsx  # 指定输出
 ```
 
 三张 sheet：素材明细（计划ID / 计划名称 / 抖音号 / 视频ID / 抖音号UID / 素材标题 / 发布时间 / 是否已勾选 / 同步时间）、计划汇总（计划ID / 计划名称 / 抖音号数 / 素材数 / 已勾选数 / 新增 / 移除 / 上次同步）、说明。
-- 与快照的分工：newmat 只刷「本轮跑过的计划」，日常够用；只有用户明确要求「重扫在投素材」时才用 `snapshot.mjs` 全量快照（再 `snap2records.mjs` + `db.mjs build` 并入核对库），不要为核对临时跑。
+- 素材库由**每一次素材变动动作**（复制 / 补素材 / 定点补 / 以后新增的素材动作）实时更新，日常核对与定点补一律直接读它。**没有用户命令严禁跑 `snapshot.mjs`**（用户 2026-12-11：「没有我命令严禁私自跑」）：它每处理一条计划就整页导航一次，45 条计划约 50 分钟，用户会看到页面反复刷新；只有用户点名「重扫在投素材」才跑（再 `snap2records.mjs` + `db.mjs build` 并入核对库）。
 
 ---
 
+## 定点补素材（对齐表 → 只补那几条 → 回传表）
+
+用户丢一张「素材上传对齐表」（带货产品 / 负责人 / 达人昵称 / 抖音分享短链），回他一张带「处理情况」的回传表。四步，只有 `apply` 动页面：
+
+```bash
+node scripts/align-add.mjs report "<对齐表.xlsx>" [--no-fetch]
+node scripts/align-add.mjs plan "<对齐表.xlsx>"
+bash scripts/align-add-apply.sh "<对齐表.xlsx>" [--only=行号] [--limit=N]   # 推荐
+node scripts/align-add.mjs apply "<对齐表.xlsx>" [--only=行号] [--limit=N]  # 仅当环境允许 spawn 子进程
+bash scripts/flow.sh "<对齐表.xlsx>" [--only=行号] [--limit=N] [--force]   # 一条命令：加号 → 定点补素材 → 回传表
+node scripts/align-add.mjs back "align/定点补素材-判定-<日期>.json"
+```
+
+- **回传表只加列，不动原表**：以用户给的对齐表为底，列名/列顺序/行顺序一律不改，只在末尾追加「目标计划ID / 目标计划名 / 抖音号 / 视频ID / 说明-证据 / 处理时间」；原表有「处理情况」列就把状态写进那一列。
+- **定位按「商品 × 抖音号」**，不按「商品 × 负责人最新」（后者 12-10 实测取错 7 条计划，全 `ACCT-MISS`）。
+- 判据与 `copy.mjs` / `newmat.mjs` 同一套（`selrule.mjs`）：黑名单永不勾，其余按用户给的表补。
+- **执行统一用 `bash scripts/align-add-apply.sh`**：`align-add.mjs apply` 内部用 `spawnSync` 起 `newmat.mjs` 子进程，DSH 沙箱下会直接 `EPERM`（表现为 `rc=null`、0 秒、没有任何日志），shell 脚本由 bash 逐条起 node 才跑得通、也无需提权。
+- 一组一条、串行、真实鼠标点击；跑完回读素材库该 vid `sel===1` 才算已添加；状态写 `align/align-add-state.json`，可断点续跑。判定优先级：`ACCT-MISS` → 需加号；`cards=0` → 素材未就绪；有卡但目标 vid 不在该号卡列表 → 素材未就绪（不是「点不动」）；`clicked>0` 再以素材库复核覆盖。
+- 浏览器必须停在「计划视图 → 商品自选」；卡住先 `node scripts/reopen-tab.cjs` 关标签重开，不要改脚本。
+
+完整口径（定位四级、状态表、日志→状态映射、已知坑）见 `references/08-定点补素材.md`。
 ## 素材核对（原 `qianchuan-material-align` 技能，1.1.0 起并入）
 
 ### 一句话用途
@@ -593,12 +628,12 @@ node scripts/matlib-xlsx.mjs --out=xxx.xlsx  # 指定输出
 ### 三个关键（整套逻辑就这三条，别偏离）
 
 1. **素材库（`align/matlib/plan-<计划ID>.json`）= 数据库。** 它是「每条在投计划当前有哪些素材卡片」的全量集合，同时也仍然有历史流水 `$QC_WORKDIR/newmat/records-<aavid>.csv`（计划ID、计划名称、抖音昵称、素材标题、发布时间、添加时间）用来给「添加时间」。
-   **素材库只在三个时刻更新（用户 2026-12-09 定）：** ① 复制计划成功那一刻，写入新计划的全量卡片；② 每次跑补素材（`newmat.mjs`），每读完一个抖音号卡片就覆盖写该计划全量；③ 用户明确要求跑快照（`snapshot.mjs`）时。
-   **日常核对不跑快照**——对齐直接用当时最新的素材库 + 历史流水，不要为一张对齐表等 30+ 分钟。
+   **素材库必须随任何素材变动动作实时更新（用户 2026-12-09 / 2026-12-11 定）：** ① 复制计划成功那一刻，写入新计划的全量卡片；② 每次跑补素材（`newmat.mjs`），每读完一个抖音号卡片就覆盖写该计划全量；③ 定点补素材（`align-add.mjs` apply）后回读刷新；④ 以后新增的任何素材动作同样要写。**没有用户命令严禁跑 `snapshot.mjs`。**
+   **日常核对不跑快照**——对齐直接用当时最新的素材库 + 历史流水；**没有用户命令严禁跑 `snapshot.mjs`**。
 2. **判据 = 「抖音昵称 + 视频文案片段」是否命中数据库。** 抖音分享口令里 `【xxx的作品】…文案…https://v.douyin.com/…` 这一段就是文案片段；用「同一昵称 + 文案前缀一致」判定同一条视频。
    **不要用抖音作品ID（aweme_id）去对千川素材ID**——两者不是同一体系，用户已明确否决（2026-12-02）。
 
-3. **两层证据 = 素材库（当前在投）＋ 历史流水（加过的时间）。** 命中素材库 = 这条视频确实躺在某条在投计划里（不管谁加的）；只在历史流水命中 = 我们加过但现不在投；两层都没有才是「未添加」。素材库由上面三处更新维持新鲜，**不要为了核对临时跑 `snapshot.mjs`**（用户 2026-12-09 明确不要）；快照只作为「第二层备份」存在，用户点名才跑。实测同一张 70 行表：只查历史流水 29 已添加，加上素材库后 44 已添加。
+3. **两层证据 = 素材库（当前在投）＋ 历史流水（加过的时间）。** 命中素材库 = 这条视频确实躺在某条在投计划里（不管谁加的）；只在历史流水命中 = 我们加过但现不在投；两层都没有才是「未添加」。素材库由每一次素材变动动作实时更新维持新鲜，**没有用户命令严禁跑 `snapshot.mjs`**（用户 2026-12-09 与 2026-12-11 两次明确）；快照只作为「第二层备份」存在，用户点名才跑。实测同一张 70 行表：只查历史流水 29 已添加，加上素材库后 44 已添加。
 
 ### 前置条件
 
@@ -628,6 +663,15 @@ node scripts/align.mjs check <对齐表.xlsx> \
   [--out=结果.xlsx] [--json=结果.json] [--records=DIR] [--db=db.json] \
   [--exclude=2026-12-02T04:38] [--sim=0.72]
 node scripts/align.mjs report <对齐表.xlsx> --json=结果.json   # 只出数据，不写 xlsx
+
+对齐表的「视频链接」是抖音分享短链时，优先用视频ID精确核对（1.1.20+）：
+
+```bash
+node scripts/align-links.mjs check <对齐表.xlsx> [--out=结果.xlsx] [--json=结果.json] [--no-fetch]
+```
+
+判定四态：`已添加`（卡片存在且 sel=1）/ `库里有但未勾选`（卡片在计划里但没勾）/ `未添加`（素材库里没有这个视频ID）/ `短链解析失败`。短链解析走手机 UA 抓 302，结果缓存到 `$QC_WORKDIR/qc/links-cache.json`。
+回执样例：`ALIGN-LINKS rows=33 added=25 unsel=1 miss=7 failed=0 plans=55 vids=3760 cards=4709`。
 ```
 
 默认输出 `$QC_WORKDIR/align/对齐核对结果-<日期>.xlsx`。回执行样例：

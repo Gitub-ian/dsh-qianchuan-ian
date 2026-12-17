@@ -30,7 +30,7 @@
 {
   "product": "cf|live|both",
   "cf":   {"accounts":"账户名/账户ID","materialMode":"white|all","roiGt":1.5,"recentDays":7,"confirmBeforeDelete":"yes|no","nameSuffix":"auto","copyMetric":"follow|1h|24h"},
-  "live": {"accounts":"账户名/账户ID/乘方|全域/抖音号1,抖音号2","nodes":"15,30,45,55","roiFloor":2.4,"minCost":200,"budget":200,"notify":"企业微信 webhook 或 none","auto":"yes|no"}
+  "live": {"accounts":"账户名/账户ID/乘方|全域/抖音号1,抖音号2","nodes":"5,15,30,45,55","roiFloor":2.4,"minCost":200,"budget":200,"notify":"企业微信 webhook 或 none","auto":"yes|no"}
 }
 ```
 
@@ -155,7 +155,7 @@ node bootstrap.mjs guide apply --file <数据目录>/answers.json
 | 项 | 问什么 | 格式 / 默认 |
 |---|---|---|
 | `accounts` | 盯哪些账户和抖音号？每行「账户名/账户ID/投放方式/抖音号1,抖音号2」 | `示例账户/1000000000000001/全域/示例小美` |
-| `nodes` | 每小时哪几分钟看一次？ | 默认 `15,30,45,55` |
+| `nodes` | 每小时哪几分钟看一次？ | 默认 `5,15,30,45,55`（`:05` 回读上一小时定稿值，补整点后回冲） |
 | `roiFloor` | 当前小时净成交 ROI 低于多少控量？ | 默认 `2.4` |
 | `minCost` | 已消耗超过多少才动手（元）？ | 默认 `200` |
 | `budget` | 控到多少预算（元，时长平台固定 0.5 小时）？ | 默认 `200` |

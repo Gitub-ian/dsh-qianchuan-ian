@@ -31,7 +31,7 @@ pnpm add dsh-qianchuan-ian
 | --- | --- | --- |
 | `qianchuan-ian-setup` | 第一次用、要改配置 | 对话：「开始配置」「改乘方 ROI 门槛」 |
 | `qianchuan-ian-cf` | 复制一条乘方计划 | 对话：「复制这条计划 <计划ID>」 |
-| `qianchuan-ian-live` | 盯盘、掉 ROI 自动控预算 | 对话：「开始巡航」 |
+| `qianchuan-ian-live` | 盯盘、掉 ROI 自动控预算；顺带只读巡查低效素材 | 对话：「开始巡航」 |
 
 ## 首次配置（7 步，对话式或网页式）
 
@@ -96,6 +96,8 @@ node bootstrap.mjs panel --no-open  # 只打印地址，自己粘到浏览器
 - 乘方：`scripts/copy.mjs <实例id> <cmd>` 先把 `skills/cf.json` 翻译成 `QC_*` 环境变量（`QC_WORKDIR`、`QC_OUT`、`QC_METRIC`、`QC_WL_OFF`、`QC_WHITELIST`、`QC_NOTIFY`），再调用原技能脚本——技能业务代码一行没改。
 - 巡航：`scripts/live.mjs <实例id> <cmd>` 先把 `skills/live.json` 写成 `targets.json` + `notify.json`，并把 `QC_HOME` 指到数据目录，再调用原技能脚本。
 - 改了配置：下一次调用自动生效，不用重启。
+- 巡航默认节点 `5,15,30,45,55`：`:05` 回读**上一小时定稿值**（整点后平台还会补记消耗、净成交会因退款回冲而变，时中达标定稿却跌破的会漏控），`:15`–`:55` 读当前小时。老配置若正好是旧的 `15,30,45,55`，同步 `targets.json` 时自动补一个 `5`；自己改过节点的原样保留。
+- 素材数据巡航 `material-watch.mjs`（只读）：每 `:10` / `:40` 读素材**当天累计**消耗与 1 小时净成交 ROI，投放中且「消耗 > 100 且 ROI < 1.5」或「消耗 > 80 且 ROI = 0」的汇总推一条通知 + 截图；只读不动手（不控量、不暂停、不改计划），由守夜拉起、看门狗兜底。
 
 ## 命令速查
 

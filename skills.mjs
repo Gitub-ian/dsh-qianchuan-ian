@@ -33,8 +33,8 @@ export const FIELDS = {
   live: [
     { key: 'accounts', label: '账户（名称 / 账户ID / 投放方式 / 抖音号）', type: 'liveAccounts', required: true, blank: 1,
       ask: '要盯的账户，一行一个：名称 / 账户ID / 乘方|全域 / 抖音号1,抖音号2（投放方式写「乘方」或「全域」）' },
-    { key: 'nodes', label: '每小时看的分钟', type: 'list', default: [15, 30, 45, 55], blank: 1,
-      ask: '每个自然小时的第几分钟看一次？（默认 15,30,45,55）' },
+    { key: 'nodes', label: '每小时看的分钟', type: 'list', default: [5, 15, 30, 45, 55], blank: 1,
+      ask: '每个自然小时的第几分钟看一次？（默认 5,15,30,45,55；:05 回读上小时定稿）' },
     { key: 'roiFloor', label: 'ROI 低于多少控量', type: 'number', default: 2.4, blank: 1,
       ask: '当前小时净成交 ROI 低于多少就控量？（默认 2.4）' },
     { key: 'minCost', label: '已消耗超过多少才动手', type: 'number', default: 200, blank: 1,

@@ -11,7 +11,7 @@ process.env.QCV2_DATA = WORK
 
 const { SKILL_KEYS, FIELDS, isAccountId, parseAccountLine, parseValue, readSkill, writeSkill, answer, progress, sheetText, fieldText } = await import('./skills.mjs')
 const { ensureTables, tablePaths, mergeRows, readDatabase, extractFromXlsx, buildWhitelist, libStatus, migrateDatabase } = await import('./tables.mjs')
-const { cfEnv, buildTargets, syncAll, parseNotify } = await import('./bridge.mjs')
+const { cfEnv, buildTargets, normNodes, syncAll, parseNotify } = await import('./bridge.mjs')
 const { ensureDirs, dataPaths, addInstance, readRegistry, saveRegistry, readJson, acquireLock, releaseLock, lockState } = await import('./instances.mjs')
 const instances = await import('./instances.mjs')
 const G = await import('./guide.mjs')
@@ -83,7 +83,7 @@ await t('乘方 7 项答完 → progress.done', () => {
 
 await t('巡航 7 项答完 → progress.done', () => {
   answer('live', 'accounts', '示例账户/1000000000000001/全域/示例小美')
-  answer('live', 'nodes', '15,30,45,55')
+  answer('live', 'nodes', '5,15,30,45,55')
   answer('live', 'roiFloor', '2.4')
   answer('live', 'minCost', '200')
   answer('live', 'budget', '200')
@@ -145,7 +145,7 @@ await t('巡航配置桥：targets.json / notify.json', () => {
   assert.equal(targets.targets.length, 1)
   assert.equal(targets.targets[0].awemeName, '示例小美')
   assert.equal(targets.defaults.hourly.roiFloor, 2.4)
-  assert.deepEqual(targets.defaults.hourly.nodes, [15, 30, 45, 55])
+  assert.deepEqual(targets.defaults.hourly.nodes, [5, 15, 30, 45, 55])
   assert.deepEqual(parseNotify('none'), [])
   const chans = parseNotify('https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=abc')
   assert.equal(chans.length, 1)
@@ -326,6 +326,20 @@ await t('上游补丁已并入：新模块在位、无冲突残留、package.ups
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)])
   const bad = walk(path.join(ROOT, 'assets')).filter((f) => /\.(md|mjs|json)$/.test(f) && /^(<<<<<<<|=======|>>>>>>>)/m.test(fs.readFileSync(f, 'utf8')))
   assert.deepEqual(bad.map((f) => path.relative(ROOT, f)), [])
+})
+
+await t('素材巡航与 :05 回读已并入：脚本在位、节点默认含 5、老默认自动升级、ian 三项未丢', () => {
+  for (const f of ['assets/live-control/scripts/material-watch.mjs', 'assets/live-control/scripts/expr/material-scan.js']) {
+    assert.equal(fs.existsSync(path.join(ROOT, f)), true, '缺 ' + f)
+  }
+  const h = fs.readFileSync(path.join(ROOT, 'assets/live-control/scripts/hourly.mjs'), 'utf8')
+  assert.match(h, /PREV_ROUND/)
+  assert.match(h, /already-controlled/)
+  assert.match(h, /attachPlanCapture/)
+  assert.match(h, /重读配置/)
+  assert.deepEqual(normNodes(undefined), [5, 15, 30, 45, 55])
+  assert.deepEqual(normNodes([15, 30, 45, 55]), [5, 15, 30, 45, 55])
+  assert.deepEqual(normNodes([10, 40]), [10, 40])
 })
 
 await t('巡航账户一行一个：逗号留给抖音号，不当成两个账户', () => {

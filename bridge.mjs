@@ -37,6 +37,17 @@ export function cfEnv(skill) {
 
 export function accountKey(aavid) { return 'acc-' + String(aavid).trim() }
 
+// 节点列表：v0.1.10 起默认加 :05（回读上一小时定稿）。老配置若正好是旧默认 15,30,45,55，
+// 自动补一个 5；用户自己改过节点（含别的分钟）就原样保留，不硬塞。
+const OLD_DEFAULT_NODES = '15,30,45,55'
+export function normNodes(nodes) {
+  const raw = (Array.isArray(nodes) ? nodes : []).map(Number).filter((n) => Number.isFinite(n) && n >= 0 && n <= 59)
+  if (!raw.length) return [5, 15, 30, 45, 55]
+  const uniq = [...new Set(raw)].sort((a, b) => a - b)
+  if (!uniq.includes(5) && uniq.join(',') === OLD_DEFAULT_NODES) return [5, ...uniq]
+  return uniq
+}
+
 // 巡航脚本要的 targets.json
 export function buildTargets(skill) {
   const s = skill || readSkill('live')
@@ -61,7 +72,7 @@ export function buildTargets(skill) {
     }
   }
   const hourly = {
-    nodes: Array.isArray(s.nodes) && s.nodes.length ? s.nodes.map(Number) : [15, 30, 45, 55],
+    nodes: normNodes(s.nodes),
     roiFloor: Number(s.roiFloor || 2.4),
     minCost: Number(s.minCost || 200),
     budget: Number(s.budget || 200),

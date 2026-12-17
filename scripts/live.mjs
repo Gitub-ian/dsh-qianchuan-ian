@@ -52,7 +52,8 @@ if (cmd === 'runstate') {
   }
   if (!rs.MODES[mode]) die('状态只能是 running / paused / scheduled', 2)
   const prev = rs.readState(home).mode
-  rs.writeState(home, mode, { by: 'dsh-qianchuan-ian' })
+  // startedAt：hourly 的 :05 回读与整点播报靠它区分「停机期间」与「真 0 轮」
+  rs.writeState(home, mode, { by: 'dsh-qianchuan-ian', ...(mode === 'running' ? { startedAt: new Date().toISOString() } : {}) })
   console.log('巡航总开关：' + prev + ' → ' + mode + '（' + rs.statePath(home) + '）')
   if (mode === 'paused') console.log('提示：暂停后 watchdog / 守夜 / 盯盘 自检即退出，不会反复拉起，也不会再推送巡航消息。')
   process.exit(0)
@@ -79,7 +80,7 @@ console.log(instanceLine(item))
 try {
   const rs = await import(new URL('../assets/live-control/scripts/runstate.mjs', import.meta.url).href)
   if (!fs.existsSync(rs.statePath(process.env.QC_HOME))) {
-    rs.writeState(process.env.QC_HOME, 'running', { by: 'dsh-qianchuan-ian' })
+    rs.writeState(process.env.QC_HOME, 'running', { by: 'dsh-qianchuan-ian', startedAt: new Date().toISOString() })
     console.log('[v2] 巡航总开关默认 running（' + rs.statePath(process.env.QC_HOME) + '）')
   }
 } catch (err) {

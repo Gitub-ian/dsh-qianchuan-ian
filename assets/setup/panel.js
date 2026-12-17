@@ -62,7 +62,7 @@
       el = document.createElement('input')
       el.type = 'text'
       el.value = row.raw || ''
-      el.placeholder = '15,30,45,55'
+      el.placeholder = '5,15,30,45,55'
     } else if (row.type === 'number') {
       el = document.createElement('input')
       el.type = 'number'
